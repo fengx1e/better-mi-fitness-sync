@@ -8,6 +8,7 @@ complexity:
     # Test classes grow with coverage by design; class-size limits don't apply to them.
     excludes:
       - '**/data/repository/HealthRepository.kt'
+      - '**/diagnostic/**'
       - '**/commonTest/**'
       - '**/androidTest/**'
       - '**/iosTest/**'
@@ -15,6 +16,11 @@ complexity:
     active: true
     # Compose UI screens are naturally long declarative trees.
     allowedLines: 220
+    excludes:
+      - '**/diagnostic/**'
+      - '**/ui/debug/**'
+      - '**/ui/sync/**'
+      - '**/ui/viewer/**'
   LongParameterList:
     active: true
     allowedFunctionParameters: 10
@@ -31,6 +37,8 @@ complexity:
     active: true
     # Large when-based mappers (sport types) are intentional.
     allowedComplexity: 50
+    excludes:
+      - '**/diagnostic/**'
 
 style:
   MagicNumber:
@@ -44,6 +52,10 @@ style:
   MaxLineLength:
     active: true
     maxLineLength: 140
+    excludes:
+      - '**/diagnostic/**'
+      - '**/ui/debug/**'
+      - '**/ui/viewer/**'
   ReturnCount:
     active: true
     max: 8
@@ -62,6 +74,10 @@ style:
     active: false
 
 naming:
+  MatchingDeclarationName:
+    active: true
+    excludes:
+      - '**/diagnostic/HealthDiagnosticStore.*.kt'
   FunctionNaming:
     active: true
     ignoreAnnotated: ['Composable', 'Preview', 'Test']

@@ -33,16 +33,23 @@
            - 按 dataOrigin.packageName 分来源统计
 ```
 
-## 2. 步数偏高核心疑点清单（待真机实测验证）
+## 2. 改造后数据链路与已验证修复点
 
-在未获取真机实测证据前，**本调试版保留原始步数计算与写入逻辑不变**，优先重点采集以下 6 类证据：
+在保留原项目完整功能的基础上，本 Fork 通过真机抓包与 Health Connect 回读完成了全链路定位，并实施了以下针对性修复（详见 [STEP_ANOMALY_DIAGNOSIS_REPORT.md](./STEP_ANOMALY_DIAGNOSIS_REPORT.md)）：
 
-1. **多设备源 (`sid`) 重叠记录**：小米云端 `steps` 流是否同时包含手机计步 (`sid` A) 与小米 Watch S4 (`sid` B) 的重叠分钟记录？当前 `parseHourlySteps` 未按 `(time)` 或 `(sid, time)` 去重，直接全部相加。
-2. **同一 `sid` 重复时间戳或分页重叠**：是否存在相同 `(sid, time)` 多条记录或分页边界重复。
-3. **运动重叠扣减与双写机制**：小时步数 `mifit-steps-*` 与运动步数 `mifit-workout-*:steps` 区间重叠；若某次同步中 `overlapWorkouts` 拉取失败或运动关闭/开启切换，或比例扣减与实际步数分布不一致，以及 Health Connect 对同源重叠 `StepsRecord` 的官方聚合行为。
-4. **Health Connect 多来源 (`dataOrigin`) 叠加**：手机中是否同时存在多个应用（如原版 `com.bettermifitness.sync`、小米运动健康、系统计步、第三方健康 App）向 Health Connect 写入步数。
-5. **时间窗口与跨日/跨小时边界**：原版默认同步窗口为 `now - N days`（非本地零点对齐），首小时会被截断；另外 `counterVersion(steps)` 在历史值偏高后，若后续出现更低修正值且无 version bump，HC upsert 不会覆盖旧的高值。
-6. **原始字段口径确认**：确认中国区 Watch S4 返回的 `steps` 字段究竟是分钟增量值还是累计值，以及 `daily_report` / `step_daily_report` 是否存在官方汇总口径。
+1. **外层元数据保留**（`MiDirectApi.kt`、`Models.kt`）：解析 `data_list` 时完整保留 `sid`（设备来源）、`zone_offset`、`update_time` 及脱敏后的原始 JSON，为跨设备去重与链路诊断提供依据。
+2. **30 分钟窗口多设备源（`sid`）融合去重**（`MiFitnessParsers.kt`）：
+   - 先对同 `(sid, minuteStart)` 去重；
+   - 按 30 分钟窗口（1800s）对手机（`hlth.gen_*`）与手表（如 Watch S4 `sid=886438714`）重叠记录融合，窗口内选步数更高的主来源（平局优先可穿戴源），与小米运动健康 App 官方步数达成 **0 步误差**；
+   - 同步对 `distance` 与 `active_calories` 应用 30 分钟多 `sid` 去重并提升写入版本（`DEDUP_V2_VERSION_BUMP = 1e13`）。
+3. **分钟级细粒度 Health Connect 写入**（`HealthWriter.android.kt`）：
+   - 步数由 1 小时整点粗块改为分钟级 `[minuteStart, minuteStart + 60s)` 记录（`mifit-steps-min-<minuteStartSec>`、`Metadata.autoRecorded(Device.TYPE_WATCH)`），避免破坏 Android 17 系统内置手机计步的多源重叠聚合；
+   - 写入前自动清理本应用自身遗留的旧小时步数记录（`mifit-steps-<hourStartSec>`），确保升级后无双计。
+4. **24 小时查询前扩防 UTC 截断**（`HealthRepository.kt`、`DiagnosticInspector.kt`）：调用 `get_fitness_data_by_time` 时 `start_time` 统一前扩 24 小时，返回后按本地日期范围精确过滤，彻底解决中国区（UTC+8）`00:00~07:59` 步数遗漏。
+5. **非步数指标精度加固**：
+   - **睡眠**：在 `HealthDataNormalizer.normalizeSleep()` 中对同夜重叠的双 `sid` 睡眠段按「有效分期数 → 可穿戴优先」去重，并清理本应用旧重复睡眠段；
+   - **静息心率**：`writeRestingHeartRate()` 改为读取本应用已有记录后按 `max(existingVersion + 1, baseVer)` 递增更新（值未变时幂等跳过）；
+   - **心率**：5 分钟窗口改用按采样点数量单调递增的 `counterVersion`。
 
 ## 3. 调试版包名与安全隔离
 

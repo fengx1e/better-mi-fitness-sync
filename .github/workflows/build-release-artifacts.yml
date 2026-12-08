@@ -228,37 +228,44 @@ jobs:
         run: ./gradlew :miclient:androidTest --stacktrace --build-cache --configuration-cache
 
       # PR/manual/dispatch builds stay on debug (fast, debuggable);
-      # v* tag builds ship assembleRelease (non-debuggable, debug-signed).
-      - name: Build APK (debug for PR, release for tags)
+      # v* tag builds ship assembleRelease (non-debuggable, debug-signed) plus optional debug APK.
+      - name: Build APK (debug for PR, release + debug for tags)
         run: |
           if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
-            TASK=:androidApp:assembleRelease
-          else
-            TASK=:androidApp:assembleDebug
-          fi
-          ./gradlew "$TASK" \
-            -PversionName=${{ env.VERSION_NAME }} \
-            -PversionCode=${{ env.VERSION_CODE }} \
-            --stacktrace --build-cache --configuration-cache
-          # Sanity: PR artifacts must be debuggable, tag artifacts must not be.
-          APK=$(find androidApp/build/outputs/apk -name "*.apk" | head -1)
-          if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
-            if "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | grep -q "application-debuggable"; then
-              echo "ERROR: release APK is debuggable: $APK"
+            ./gradlew :androidApp:assembleRelease :androidApp:assembleDebug \
+              -PversionName=${{ env.VERSION_NAME }} \
+              -PversionCode=${{ env.VERSION_CODE }} \
+              --stacktrace --build-cache --configuration-cache
+            REL_APK=$(find androidApp/build/outputs/apk/release -name "*.apk" | head -1)
+            test -n "$REL_APK"
+            if "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$REL_APK" | grep -q "application-debuggable"; then
+              echo "ERROR: release APK is debuggable: $REL_APK"
               exit 1
             fi
+          else
+            ./gradlew :androidApp:assembleDebug \
+              -PversionName=${{ env.VERSION_NAME }} \
+              -PversionCode=${{ env.VERSION_CODE }} \
+              --stacktrace --build-cache --configuration-cache
           fi
 
       - name: Stage artifact
         run: |
           mkdir -p dist
-          APK=$(find androidApp/build/outputs/apk -name "*.apk" | head -1)
-          test -n "$APK"
-          # Stable name for releases/latest/download/BetterMiFitnessSync.apk
-          cp "$APK" "dist/BetterMiFitnessSync.apk"
           if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
-            cp "$APK" "dist/BetterMiFitnessSync-${{ steps.version.outputs.version_name }}.apk"
+            REL_APK=$(find androidApp/build/outputs/apk/release -name "*.apk" | head -1)
+            DBG_APK=$(find androidApp/build/outputs/apk/debug -name "*.apk" | head -1)
+            test -n "$REL_APK"
+            # Stable names for releases/latest/download/
+            cp "$REL_APK" "dist/BetterMiFitnessSync.apk"
+            cp "$REL_APK" "dist/BetterMiFitnessSync-${{ steps.version.outputs.version_name }}.apk"
+            if [ -n "$DBG_APK" ]; then
+              cp "$DBG_APK" "dist/BetterMiFitnessSync-debug.apk"
+            fi
           else
+            APK=$(find androidApp/build/outputs/apk -name "*.apk" | head -1)
+            test -n "$APK"
+            cp "$APK" "dist/BetterMiFitnessSync.apk"
             cp "$APK" "dist/BetterMiFitnessSync-${{ github.run_number }}-${{ github.sha }}.apk"
           fi
           ls -lh dist/
@@ -538,7 +545,8 @@ jobs:
             echo ""
             echo "### Install"
             echo ""
-            echo "- **Android:** [BetterMiFitnessSync.apk](https://github.com/${{ github.repository }}/releases/latest/download/BetterMiFitnessSync.apk) — enable install from unknown sources, then install."
+            echo "- **Android (Release, recommended):** [BetterMiFitnessSync.apk](https://github.com/${{ github.repository }}/releases/latest/download/BetterMiFitnessSync.apk) — same package & signing key as upstream (\`com.bettermifitness.sync\`), installs directly over existing app."
+            echo "- **Android (Debug, optional isolated diagnostics):** [BetterMiFitnessSync-debug.apk](https://github.com/${{ github.repository }}/releases/latest/download/BetterMiFitnessSync-debug.apk) — side-by-side package (\`com.bettermifitness.sync.debug\`), Dry Run enabled by default."
             echo "- **iOS:** [BetterMiFitnessSync.ipa](https://github.com/${{ github.repository }}/releases/latest/download/BetterMiFitnessSync.ipa) — **unsigned**; re-sign with a **paid Apple Developer** team that includes the **HealthKit** entitlement (free Apple ID sideloading is **not** enough)."
             echo ""
             if [ -n "$PREV" ]; then

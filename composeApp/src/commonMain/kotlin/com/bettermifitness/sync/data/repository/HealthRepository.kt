@@ -521,7 +521,9 @@ class HealthRepository(
                 rawCount = raw.size,
                 parsedCount = records.size,
                 normalizedCount = planned.size,
-                summaryValue = "raw=${breakdown.rawSumSteps}, dedup=${breakdown.hourlySumAfterWorkoutAdjust} (${planned.size} min), workout=${breakdown.workoutTotalStepsSum}",
+                summaryValue = "raw=${breakdown.rawSumSteps}, " +
+                    "dedup=${breakdown.hourlySumAfterWorkoutAdjust} (${planned.size} min), " +
+                    "workout=${breakdown.workoutTotalStepsSum}",
                 plannedRecords = planned,
             )
             adjusted.size

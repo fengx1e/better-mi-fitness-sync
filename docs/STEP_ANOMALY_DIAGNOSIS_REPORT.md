@@ -93,6 +93,17 @@
 - 连续同步 2 次后，`com.bettermifitness.sync.debug` 在 Health Connect 中的记录数恒为 **166 条**、原始求和与单来源官方聚合均恒为 **10,670 步**，**无重复记录、无步数累加、严格幂等**；
 - 由于采用分钟级区间写入，即使在已有其他来源的情况下，Health Connect 全局官方聚合也未因本次写入产生额外虚高增量。
 
+### 3.4 迁移至正式版包名（`com.bettermifitness.sync`）后的最终真机回读验证
+
+清理并卸载调试包（`com.bettermifitness.sync.debug`）、覆盖安装正式版 APK（`androidApp-release.apk`）、补齐全部 10 项 Health Connect 读取权限（`missingReadPermissions = 0`）并执行完整 7 天同步（`13/13 succeeded`）后，真机导出 JSON 实测回读如下：
+
+| 日期 | 步数（本应用写入 / HC 官方聚合） | 距离（本应用写入） | 活动热量（本应用写入） | 睡眠（会话数 / 总时长） | 静息心率 | 心率（样本 / 均值） | 血氧（样本 / 均值） | 运动记录 |
+|---|---|---|---|---|---|---|---|---|
+| **2026-12-07** | **10,670**（166 条） / **10,899**（原 25,027） | **6,008 m**（原 11,936 m） | **721.3 kcal**（日常 404.3 + 运动 317.0） | **1 条 / 428 m**（原 2 条重叠 844 m） | **68 bpm**（已从旧值 71 更新） | 156 条 / 81 bpm | 78 条 / 95.6% | 1 条（力量训练 72 m） |
+| **2026-12-05** | **3,056**（60 条） / **3,233**（原 7,267） | **1,810 m**（原 3,587 m） | **257.0 kcal**（原 375.2 kcal） | **1 条 / 444 m**（聚合 443 m，原 463 m） | **67 bpm** | 144 条 / 77 bpm | 81 条 / 95.5% | 0 条 |
+
+> 注：HC 官方聚合步数与小米融合步数之间剩余约 177~229 步微小差异，系 Android 17 系统内置手机计步源（`com.android.healthconnect.phone.*`）在零星未重叠秒区间补充的步数；在 Health Connect 数据源优先级中将 `Better Mi Fitness Sync` 置于首位或关闭系统手机计步写入后，即可与小米运动健康完全一致。
+
 ---
 
 ## 4. 已知问题与尚未验证项
@@ -101,3 +112,4 @@
 2. **基础代谢（BMR）写入**：当前小米云端账号体重记录中未包含 `basal_metabolism` 字段，上游 `HealthWriter` 也未写入 `BasalMetabolicRateRecord`，现阶段健康数据查看页已支持基础代谢与总热量的只读回读展示。
 3. **Android 手机内置计步来源共存**：正式切换至改造版正式 APK 后，若手机 Health Connect 中同时开启了系统自带手机计步（`com.android.healthconnect.phone.*`）且其优先级或时间戳略有偏移，建议在 Health Connect 数据源优先级中将 `Better Mi Fitness Sync` 置于首位（详见迁移说明）。
 4. **上游 HostTest 资源测试**：`:composeApp:testAndroidHostTest` 中 13 项依赖 `moko-resources` `R$string` 的上游测试在纯 JVM HostTest 下存在预存 `NoClassDefFoundError`，不影响 Android 运行及所有纯算法/解析/规范化/诊断单元测试。
+5. **含运动日的活动热量 HC 官方聚合偏低观察（保持现状待后续优化）**：在有力量训练的 `2026-12-07`，本应用正确写入了日常小时热量 `404.3 kcal` + 运动热量 `317.0 kcal`（原始记录总和 `721.3 kcal`），但 Health Connect 官方聚合 `ACTIVE_CALORIES_TOTAL` 返回 `404.4 kcal`。原因为上游 `subtractWorkoutCalories()` 对与运动重叠的 `20:00..20:59` 小时桶设置了 `0.01 kcal` 下限，导致该整小时记录与 `20:02..21:15` 运动热量记录时间重叠，被 Health Connect 按同源优先级/重叠规则扣减。非运动日（如 `2026-12-05` `257.0 kcal`）完全一致；当前版本先保持该上游逻辑稳定，后续可按需优化。
