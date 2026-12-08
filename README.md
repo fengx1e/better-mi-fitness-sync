@@ -16,7 +16,7 @@
 | 版本 | 下载链接 | 包名 | 说明 |
 |---|---|---|---|
 | **Android 正式版（推荐长期使用）** | [BetterMiFitnessSync.apk](https://github.com/fengx1e/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync.apk) | `com.bettermifitness.sync` | 与原版同包名同签名，可直接覆盖升级，保留现有小米登录态与后台同步设置 |
-| **Android 调试版（可选，隔离测试用）** | [BetterMiFitnessSync-debug.apk](https://github.com/fengx1e/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync-debug.apk) | `com.bettermifitness.sync.debug` | 与正式版并行安装，默认开启只读 Dry Run 模式，便于离线抓包与排查 |
+| **Android 调试版（按需本地构建）** | 本地运行 `./gradlew :androidApp:assembleDebug` | `com.bettermifitness.sync.debug` | 与正式版并行安装，默认开启只读 Dry Run 模式，便于离线抓包与排查 |
 
 > 需要手机已安装或系统内置 [Health Connect](https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata)。首次安装覆盖升级后，请进入应用补全 Health Connect **读取权限**并执行一次手动同步（默认同步最近 7 天，自动清理原版遗留的旧小时步数与重叠睡眠记录）。详细迁移步骤见 [docs/MIGRATION_GUIDE.md](docs/MIGRATION_GUIDE.md)。
 
