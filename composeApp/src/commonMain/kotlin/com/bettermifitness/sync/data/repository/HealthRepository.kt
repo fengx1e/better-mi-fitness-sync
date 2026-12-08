@@ -10,6 +10,14 @@ import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.parse.toRaw
 import com.bettermifitness.sync.data.preferences.SyncPreferences
+import com.bettermifitness.sync.diagnostic.DiagnosticAnalyzer
+import com.bettermifitness.sync.diagnostic.DiagnosticHistoryStore
+import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
+import com.bettermifitness.sync.diagnostic.DiagnosticSyncMode
+import com.bettermifitness.sync.diagnostic.DiagnosticSyncReport
+import com.bettermifitness.sync.diagnostic.MetricSyncTrace
+import com.bettermifitness.sync.diagnostic.PlannedHcRecord
+import com.bettermifitness.sync.diagnostic.StepsPipelineBreakdown
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthTimePolicy
@@ -77,6 +85,7 @@ private fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgr
 class HealthRepository(
     private val session: MiSessionManager,
     private val healthWriter: HealthStore,
+    private val diagnosticHistory: DiagnosticHistoryStore? = null,
 ) : HealthSyncRunner {
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
@@ -90,18 +99,56 @@ class HealthRepository(
     private val sharedRefresh = SharedAuthRefresh { session.refreshSessionDetailed() }
     // Bound concurrent Mi requests so parallel metrics cannot trigger rate limits.
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCHES)
+    private var currentDryRun: Boolean = false
+    private val currentTraces = linkedMapOf<String, MetricSyncTrace>()
+    private var currentStepsBreakdown: StepsPipelineBreakdown? = null
 
     override suspend fun syncAll(
         from: String,
         to: String,
         enabled: Set<String>,
+    ): SyncRunResult = syncAllWithOptions(
+        from = from,
+        to = to,
+        enabled = enabled,
+        dryRun = false,
+        trigger = "SYNC",
+        dateLabel = null,
+    )
+
+    override suspend fun syncAllWithOptions(
+        from: String,
+        to: String,
+        enabled: Set<String>,
+        dryRun: Boolean,
+        trigger: String,
+        dateLabel: String?,
     ): SyncRunResult {
+        val startedAt = Clock.System.now()
         sharedRefresh.reset()
         sawAuthFailure = false
         lastRefreshUserMessage = null
         lastRefreshRetryable = false
         retryableFailures.clear()
+        currentDryRun = dryRun
+        stateMutex.withLock {
+            currentTraces.clear()
+            currentStepsBreakdown = null
+        }
         syncProgress.value = SyncProgress()
+
+        DiagnosticPlatform.log(
+            "SYNC_START",
+            mapOf(
+                "mode" to if (dryRun) "DRY_RUN" else "LIVE",
+                "trigger" to trigger,
+                "dateLabel" to dateLabel,
+                "from" to from,
+                "to" to to,
+                "metrics" to enabled.sorted().joinToString(","),
+                "pkg" to DiagnosticPlatform.appPackageName(),
+            ),
+        )
 
         supervisorScope {
             val resting = if ("resting_heart_rate" in enabled) {
@@ -233,21 +280,70 @@ class HealthRepository(
             hrManualLatest?.await()
         }
 
-        return SyncRunResult.from(
+        val runResult = SyncRunResult.from(
             progress = syncProgress.value,
             metricKeys = enabled,
             retryableFlags = retryableFailures.toList(),
             authFailure = sawAuthFailure,
         )
+        val finishedAt = Clock.System.now()
+        val durationMs = (finishedAt - startedAt).inWholeMilliseconds.coerceAtLeast(0L)
+        val tracesCopy = stateMutex.withLock { currentTraces.toMap() }
+        val stepsBd = stateMutex.withLock { currentStepsBreakdown }
+        val failedKeys = tracesCopy.values.filter { it.error != null }.map { it.metricKey }
+        val statusText = when {
+            runResult.isEmpty -> "skipped"
+            runResult.isFullSuccess -> if (dryRun) "dry_run_ok" else "success"
+            runResult.isPartialSuccess -> "partial_success"
+            else -> "failed"
+        }
+        val report = DiagnosticSyncReport(
+            runId = "run-${startedAt.toEpochMilliseconds()}",
+            startedAtIso = startedAt.toString(),
+            finishedAtIso = finishedAt.toString(),
+            durationMs = durationMs,
+            mode = if (dryRun) DiagnosticSyncMode.DRY_RUN else DiagnosticSyncMode.LIVE,
+            trigger = trigger,
+            fromIso = from,
+            toIso = to,
+            dateLabel = dateLabel,
+            enabledMetrics = enabled.sorted(),
+            status = statusText,
+            errorSummary = runResult.errorMessages.takeIf { it.isNotEmpty() }?.joinToString("; "),
+            failedMetrics = failedKeys,
+            metricTraces = tracesCopy,
+            stepsBreakdown = stepsBd,
+        )
+        diagnosticHistory?.recordSyncReport(report)
+        DiagnosticPlatform.log(
+            "SYNC_END",
+            mapOf(
+                "runId" to report.runId,
+                "mode" to report.mode,
+                "status" to statusText,
+                "durationMs" to durationMs,
+                "succeeded" to runResult.succeeded,
+                "failed" to runResult.failed,
+                "failedMetrics" to failedKeys.joinToString(","),
+            ),
+        )
+        return runResult
     }
 
     suspend fun syncRestingHeartRate(from: String, to: String) {
-        runMetric("restingHeartRate") {
+        runMetric("restingHeartRate", "resting_heart_rate") {
             val response = fetchSemaphore.withPermit { api.getLatest("resting_heart_rate", limit = 30) }
-            val samples = MiFitnessParsers.parseRestingHeartRateSamples(
-                response.result?.dataList.orEmpty().map { it.toRaw() },
+            val raw = response.result?.dataList.orEmpty().map { it.toRaw() }
+            val samples = MiFitnessParsers.parseRestingHeartRateSamples(raw)
+            val clean = HealthDataNormalizer.normalizeHeartRate(samples)
+            if (clean.isNotEmpty() && !currentDryRun) healthWriter.writeRestingHeartRate(samples)
+            recordTrace(
+                metricKey = "resting_heart_rate",
+                rawCount = raw.size,
+                parsedCount = samples.size,
+                normalizedCount = clean.size,
+                summaryValue = clean.lastOrNull()?.let { "${it.bpm} bpm" } ?: "0",
             )
-            if (samples.isNotEmpty()) healthWriter.writeRestingHeartRate(samples)
             samples.size
         }
     }
@@ -279,13 +375,26 @@ class HealthRepository(
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualLatest: kotlinx.coroutines.Deferred<List<SleepEntry>>,
     ) {
-        runMetric("heartRate") {
-            val samples = MiFitnessParsers.parseHeartRateSamples(
-                hrRows.await().map { it.toRaw() } +
-                    hrManualRows.await().map { it.toRaw() } +
-                    hrManualLatest.await().map { it.toRaw() },
+        runMetric("heartRate", "heart_rate") {
+            val raw = hrRows.await().map { it.toRaw() } +
+                hrManualRows.await().map { it.toRaw() } +
+                hrManualLatest.await().map { it.toRaw() }
+            val samples = MiFitnessParsers.parseHeartRateSamples(raw)
+            val nowSec = HealthTimePolicy.nowEpochSeconds()
+            val planned = DiagnosticAnalyzer.buildPlannedHrSummary(
+                samples,
+                nowSec,
+                if (currentDryRun) "DRY_RUN" else "UPSERTED",
             )
-            if (samples.isNotEmpty()) healthWriter.writeHeartRate(samples)
+            if (samples.isNotEmpty() && !currentDryRun) healthWriter.writeHeartRate(samples)
+            recordTrace(
+                metricKey = "heart_rate",
+                rawCount = raw.size,
+                parsedCount = samples.size,
+                normalizedCount = planned.size,
+                summaryValue = "${samples.size} samples (${planned.size} 5m windows)",
+                plannedRecords = planned.take(80),
+            )
             samples.size
         }
     }
@@ -305,11 +414,24 @@ class HealthRepository(
     private suspend fun syncSleep(
         sleepRows: kotlinx.coroutines.Deferred<FitnessResponse<SleepEntry>>,
     ) {
-        runMetric("sleep") {
-            val sessions = MiFitnessParsers.parseSleepSessions(
-                sleepRows.await().result?.dataList.orEmpty().map { it.toRaw() },
+        runMetric("sleep", "sleep") {
+            val raw = sleepRows.await().result?.dataList.orEmpty().map { it.toRaw() }
+            val sessions = MiFitnessParsers.parseSleepSessions(raw)
+            val nowSec = HealthTimePolicy.nowEpochSeconds()
+            val planned = DiagnosticAnalyzer.buildPlannedSleepRecords(
+                sessions,
+                nowSec,
+                if (currentDryRun) "DRY_RUN" else "UPSERTED",
             )
-            if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
+            if (sessions.isNotEmpty() && !currentDryRun) healthWriter.writeSleep(sessions)
+            recordTrace(
+                metricKey = "sleep",
+                rawCount = raw.size,
+                parsedCount = sessions.size,
+                normalizedCount = planned.size,
+                summaryValue = "${planned.size} sessions",
+                plannedRecords = planned,
+            )
             sessions.size
         }
     }
@@ -332,11 +454,17 @@ class HealthRepository(
     private suspend fun syncHrv(
         sleepRows: kotlinx.coroutines.Deferred<FitnessResponse<SleepEntry>>,
     ) {
-        runMetric("hrv") {
-            val samples = MiFitnessParsers.parseHrvSamples(
-                sleepRows.await().result?.dataList.orEmpty().map { it.toRaw() },
+        runMetric("hrv", "hrv") {
+            val raw = sleepRows.await().result?.dataList.orEmpty().map { it.toRaw() }
+            val samples = MiFitnessParsers.parseHrvSamples(raw)
+            if (samples.isNotEmpty() && !currentDryRun) healthWriter.writeHrv(samples)
+            recordTrace(
+                metricKey = "hrv",
+                rawCount = raw.size,
+                parsedCount = samples.size,
+                normalizedCount = samples.size,
+                summaryValue = "${samples.size} samples",
             )
-            if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
             samples.size
         }
     }
@@ -355,17 +483,45 @@ class HealthRepository(
         stepsRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("steps") {
-            val records = MiFitnessParsers.parseHourlySteps(
-                stepsRows.await().map { it.toRaw() },
-            )
+        runMetric("steps", "steps") {
+            val raw = stepsRows.await().map { it.toRaw() }
+            val workouts = overlapWorkouts?.await().orEmpty()
+            val nowSec = HealthTimePolicy.nowEpochSeconds()
+            val breakdown = DiagnosticAnalyzer.analyzeStepsPipeline(raw, workouts, nowSec)
+            stateMutex.withLock { currentStepsBreakdown = breakdown }
+            val records = MiFitnessParsers.parseHourlySteps(raw)
             // Hourly stream already contains workout-period steps; subtract the overlap
             // so Health totals don't double-count the per-workout step records (issue #51).
-            val adjusted = HealthDataNormalizer.subtractWorkoutSteps(
-                records,
-                overlapWorkouts?.await().orEmpty(),
+            val adjusted = HealthDataNormalizer.subtractWorkoutSteps(records, workouts)
+            val planned = DiagnosticAnalyzer.buildPlannedStepRecords(
+                adjusted,
+                nowSec,
+                if (currentDryRun) "DRY_RUN" else "UPSERTED",
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeSteps(adjusted)
+            DiagnosticPlatform.log(
+                "STEPS_SYNC_PLAN",
+                mapOf(
+                    "dryRun" to currentDryRun,
+                    "rawRows" to breakdown.rawRowCount,
+                    "rawSum" to breakdown.rawSumSteps,
+                    "sids" to breakdown.bySource.joinToString(",") { "${it.sid}:${it.totalSteps}" },
+                    "crossSidOverlaps" to breakdown.crossSidOverlapTimestampCount,
+                    "sameSidDups" to breakdown.sameSidDuplicateTimestampCount,
+                    "hourlyBeforeWorkout" to breakdown.hourlySumBeforeWorkoutAdjust,
+                    "hourlyAfterWorkout" to breakdown.hourlySumAfterWorkoutAdjust,
+                    "workoutSteps" to breakdown.workoutTotalStepsSum,
+                    "plannedHcRecords" to planned.size,
+                ),
+            )
+            if (adjusted.isNotEmpty() && !currentDryRun) healthWriter.writeSteps(adjusted)
+            recordTrace(
+                metricKey = "steps",
+                rawCount = raw.size,
+                parsedCount = records.size,
+                normalizedCount = planned.size,
+                summaryValue = "raw=${breakdown.rawSumSteps}, hourly=${breakdown.hourlySumAfterWorkoutAdjust}, workout=${breakdown.workoutTotalStepsSum}",
+                plannedRecords = planned,
+            )
             adjusted.size
         }
     }
@@ -385,16 +541,28 @@ class HealthRepository(
         stepsRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("distance") {
+        runMetric("distance", "distance") {
             // Distance is embedded on the steps minute stream (bridge parity).
-            val samples = MiFitnessParsers.parseHourlyDistanceFromSteps(
-                stepsRows.await().map { it.toRaw() },
-            )
+            val raw = stepsRows.await().map { it.toRaw() }
+            val samples = MiFitnessParsers.parseHourlyDistanceFromSteps(raw)
             val adjusted = HealthDataNormalizer.subtractWorkoutDistance(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeDistance(adjusted)
+            val planned = DiagnosticAnalyzer.buildPlannedDistanceRecords(
+                adjusted,
+                HealthTimePolicy.nowEpochSeconds(),
+                if (currentDryRun) "DRY_RUN" else "UPSERTED",
+            )
+            if (adjusted.isNotEmpty() && !currentDryRun) healthWriter.writeDistance(adjusted)
+            recordTrace(
+                metricKey = "distance",
+                rawCount = raw.size,
+                parsedCount = samples.size,
+                normalizedCount = planned.size,
+                summaryValue = "${DiagnosticAnalyzer.formatDouble1(planned.sumOf { it.numericValue ?: 0.0 })} m",
+                plannedRecords = planned,
+            )
             adjusted.size
         }
     }
@@ -404,22 +572,34 @@ class HealthRepository(
         to: String,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("activeCalories") {
-            val samples = MiFitnessParsers.parseHourlyActiveCalories(
-                fetchSemaphore.withPermit { fetchAllByTime("calories", from, to) }
-                    .map { it.toRaw() },
-            )
+        runMetric("activeCalories", "active_calories") {
+            val raw = fetchSemaphore.withPermit { fetchAllByTime("calories", from, to) }
+                .map { it.toRaw() }
+            val samples = MiFitnessParsers.parseHourlyActiveCalories(raw)
             val adjusted = HealthDataNormalizer.subtractWorkoutCalories(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeActiveCalories(adjusted)
+            val planned = DiagnosticAnalyzer.buildPlannedActiveCaloriesRecords(
+                adjusted,
+                HealthTimePolicy.nowEpochSeconds(),
+                if (currentDryRun) "DRY_RUN" else "UPSERTED",
+            )
+            if (adjusted.isNotEmpty() && !currentDryRun) healthWriter.writeActiveCalories(adjusted)
+            recordTrace(
+                metricKey = "active_calories",
+                rawCount = raw.size,
+                parsedCount = samples.size,
+                normalizedCount = planned.size,
+                summaryValue = "${DiagnosticAnalyzer.formatDouble1(planned.sumOf { it.numericValue ?: 0.0 })} kcal",
+                plannedRecords = planned,
+            )
             adjusted.size
         }
     }
 
     suspend fun syncSpO2(from: String, to: String) {
-        runMetric("spo2") {
+        runMetric("spo2", "spo2") {
             // Continuous stream plus legacy manual spot checks (APK ManualSpo2).
             val byTime = fetchSemaphore.withPermit { fetchAllByTime("spo2", from, to) }
                 .map { it.toRaw() }
@@ -435,16 +615,40 @@ class HealthRepository(
             } catch (_: Exception) {
                 emptyList()
             }
-            val samples = MiFitnessParsers.parseSpO2Samples(byTime + manualByTime + manualLatest)
-            if (samples.isNotEmpty()) healthWriter.writeSpO2(samples)
+            val raw = byTime + manualByTime + manualLatest
+            val samples = MiFitnessParsers.parseSpO2Samples(raw)
+            val planned = DiagnosticAnalyzer.buildPlannedSpo2Records(
+                samples,
+                HealthTimePolicy.nowEpochSeconds(),
+                if (currentDryRun) "DRY_RUN" else "UPSERTED",
+            )
+            if (samples.isNotEmpty() && !currentDryRun) healthWriter.writeSpO2(samples)
+            recordTrace(
+                metricKey = "spo2",
+                rawCount = raw.size,
+                parsedCount = samples.size,
+                normalizedCount = planned.size,
+                summaryValue = "${planned.size} samples",
+                plannedRecords = planned.take(80),
+            )
             samples.size
         }
     }
 
     private suspend fun syncWeightBidirectional() {
-        runMetric("weight") {
+        runMetric("weight", "weight") {
             val miLatest = getMiLatestWeight()
             val hcLatest = try { healthWriter.readLatestWeight() } catch (_: Exception) { null }
+            if (currentDryRun) {
+                recordTrace(
+                    metricKey = "weight",
+                    rawCount = if (miLatest != null) 1 else 0,
+                    parsedCount = if (miLatest != null) 1 else 0,
+                    normalizedCount = if (miLatest != null) 1 else 0,
+                    summaryValue = "DRY_RUN mi=${miLatest?.weightKg}kg / hc=${hcLatest?.weightKg}kg",
+                )
+                return@runMetric if (miLatest != null || hcLatest != null) 1 else 0
+            }
             // LWW comparison below; HealthStore filters self-written loop records.
             // Both empty
             if (miLatest == null && hcLatest == null) return@runMetric 0
@@ -545,16 +749,28 @@ class HealthRepository(
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
     ) {
-        runMetric("workouts") {
-            val parsed = MiFitnessParsers.parseWorkouts(
-                fetchSemaphore.withPermit { api.getSportRecordsByTime(from, to) },
-            )
+        runMetric("workouts", "workouts") {
+            val raw = fetchSemaphore.withPermit { api.getSportRecordsByTime(from, to) }
+            val parsed = MiFitnessParsers.parseWorkouts(raw)
             // Shared HR rows including manual spot checks — attach when FDS is sparse.
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
             )
-            val sessions = enrichWorkouts(parsed, hrSamples)
-            if (sessions.isNotEmpty()) healthWriter.writeWorkouts(sessions)
+            val sessions = if (currentDryRun) parsed else enrichWorkouts(parsed, hrSamples)
+            val planned = DiagnosticAnalyzer.buildPlannedWorkoutRecords(
+                sessions,
+                HealthTimePolicy.nowEpochSeconds(),
+                if (currentDryRun) "DRY_RUN" else "UPSERTED",
+            )
+            if (sessions.isNotEmpty() && !currentDryRun) healthWriter.writeWorkouts(sessions)
+            recordTrace(
+                metricKey = "workouts",
+                rawCount = raw.size,
+                parsedCount = parsed.size,
+                normalizedCount = sessions.size,
+                summaryValue = "${sessions.size} workouts (steps=${sessions.sumOf { it.totalSteps ?: 0 }})",
+                plannedRecords = planned,
+            )
             sessions.size
         }
     }
@@ -609,7 +825,7 @@ class HealthRepository(
     }
 
     suspend fun syncBloodPressure(from: String, to: String) {
-        runMetric("bloodPressure") {
+        runMetric("bloodPressure", "blood_pressure") {
             // Fitness key plus medical key (APK BloodPressureBiz merges both; medical rows
             // live behind get_medical_data_by_time / get_latest_medical_data, same
             // BloodPressureItem shape). Medical endpoints may 404 for regions/users
@@ -628,14 +844,16 @@ class HealthRepository(
             } catch (_: Exception) {
                 emptyList()
             }
-            val samples = MiFitnessParsers.parseBloodPressureSamples(fitness + medicalByTime + medicalLatest)
-            if (samples.isNotEmpty()) healthWriter.writeBloodPressure(samples)
+            val raw = fitness + medicalByTime + medicalLatest
+            val samples = MiFitnessParsers.parseBloodPressureSamples(raw)
+            if (samples.isNotEmpty() && !currentDryRun) healthWriter.writeBloodPressure(samples)
+            recordTrace("blood_pressure", raw.size, samples.size, samples.size, "${samples.size} samples")
             samples.size
         }
     }
 
     suspend fun syncTemperature(from: String, to: String) {
-        runMetric("temperature") {
+        runMetric("temperature", "temperature") {
             // Prefer by-time series; also merge manual single_temperature latest if present.
             val byTime = fetchSemaphore.withPermit {
                 fetchAllByTime("temperature_characteristic", from, to)
@@ -647,14 +865,16 @@ class HealthRepository(
             } catch (_: Exception) {
                 emptyList()
             }
-            val samples = MiFitnessParsers.parseTemperatureSamples(byTime + manual)
-            if (samples.isNotEmpty()) healthWriter.writeTemperature(samples)
+            val raw = byTime + manual
+            val samples = MiFitnessParsers.parseTemperatureSamples(raw)
+            if (samples.isNotEmpty() && !currentDryRun) healthWriter.writeTemperature(samples)
+            recordTrace("temperature", raw.size, samples.size, samples.size, "${samples.size} samples")
             samples.size
         }
     }
 
     suspend fun syncVo2Max(from: String, to: String) {
-        runMetric("vo2Max") {
+        runMetric("vo2Max", "vo2_max") {
             val byTime = fetchSemaphore.withPermit {
                 fetchAllByTime("vo2_max", from, to)
             }.map { it.toRaw() }
@@ -665,8 +885,10 @@ class HealthRepository(
             } catch (_: Exception) {
                 emptyList()
             }
-            val samples = MiFitnessParsers.parseVo2MaxSamples(byTime + latest)
-            if (samples.isNotEmpty()) healthWriter.writeVo2Max(samples)
+            val raw = byTime + latest
+            val samples = MiFitnessParsers.parseVo2MaxSamples(raw)
+            if (samples.isNotEmpty() && !currentDryRun) healthWriter.writeVo2Max(samples)
+            recordTrace("vo2_max", raw.size, samples.size, samples.size, "${samples.size} samples")
             samples.size
         }
     }
@@ -713,15 +935,77 @@ class HealthRepository(
         return all
     }
 
-    private suspend fun runMetric(metric: String, block: suspend () -> Int) {
+    private suspend fun runMetric(
+        metric: String,
+        traceKey: String = metric,
+        block: suspend () -> Int,
+    ) {
+        val started = Clock.System.now()
         setState(metric, SyncState.InProgress)
         try {
-            setState(metric, SyncState.Success(executeWithAuthRetry(block)))
+            val count = executeWithAuthRetry(block)
+            val durMs = (Clock.System.now() - started).inWholeMilliseconds.coerceAtLeast(0L)
+            stateMutex.withLock {
+                val existing = currentTraces[traceKey]
+                if (existing != null) {
+                    currentTraces[traceKey] = existing.copy(durationMs = durMs)
+                } else {
+                    currentTraces[traceKey] = MetricSyncTrace(
+                        metricKey = traceKey,
+                        parsedCount = count,
+                        normalizedCount = count,
+                        plannedCount = count,
+                        upsertedCount = if (currentDryRun) 0 else count,
+                        skippedCount = if (currentDryRun) count else 0,
+                        dryRun = currentDryRun,
+                        durationMs = durMs,
+                    )
+                }
+            }
+            setState(metric, SyncState.Success(count))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             recordFailure(e)
-            setState(metric, SyncState.Error(friendlyMessage(e)))
+            val msg = friendlyMessage(e)
+            val durMs = (Clock.System.now() - started).inWholeMilliseconds.coerceAtLeast(0L)
+            stateMutex.withLock {
+                currentTraces[traceKey] = MetricSyncTrace(
+                    metricKey = traceKey,
+                    failedCount = 1,
+                    dryRun = currentDryRun,
+                    durationMs = durMs,
+                    error = msg,
+                )
+            }
+            DiagnosticPlatform.log("METRIC_ERROR", mapOf("metric" to traceKey, "error" to msg))
+            setState(metric, SyncState.Error(msg))
+        }
+    }
+
+    private suspend fun recordTrace(
+        metricKey: String,
+        rawCount: Int,
+        parsedCount: Int,
+        normalizedCount: Int,
+        summaryValue: String = "",
+        plannedRecords: List<PlannedHcRecord> = emptyList(),
+    ) {
+        val planned = if (plannedRecords.isNotEmpty()) plannedRecords.size else normalizedCount
+        stateMutex.withLock {
+            currentTraces[metricKey] = MetricSyncTrace(
+                metricKey = metricKey,
+                rawCount = rawCount,
+                parsedCount = parsedCount,
+                normalizedCount = normalizedCount,
+                plannedCount = planned,
+                upsertedCount = if (currentDryRun) 0 else planned,
+                skippedCount = if (currentDryRun) planned else 0,
+                failedCount = 0,
+                dryRun = currentDryRun,
+                summaryValue = summaryValue,
+                plannedRecords = plannedRecords,
+            )
         }
     }
 

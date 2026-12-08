@@ -49,6 +49,10 @@ data class HeartRateEntry(
     val key: String? = null,
     val time: Long = 0,
     val value: String = "",
+    val sid: String? = null,
+    val zoneOffset: Int? = null,
+    val updateTime: Long? = null,
+    val rawJson: String? = null,
 )
 
 @Serializable
@@ -66,6 +70,10 @@ data class SleepEntry(
     val key: String? = null,
     val time: Long = 0,
     val value: String = "",
+    val sid: String? = null,
+    val zoneOffset: Int? = null,
+    val updateTime: Long? = null,
+    val rawJson: String? = null,
 )
 
 @Serializable
@@ -289,6 +297,10 @@ data class SportRecordEntry(
     val time: Long = 0,
     val value: String = "",
     val category: String? = null,
+    val sid: String? = null,
+    val zoneOffset: Int? = null,
+    val updateTime: Long? = null,
+    val rawJson: String? = null,
 )
 
 // --- P2: from Mi FitnessPersistKey + item models (decompiled APK) ---

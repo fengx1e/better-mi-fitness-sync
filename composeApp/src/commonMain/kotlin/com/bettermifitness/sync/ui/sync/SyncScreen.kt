@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.ui.sync
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,11 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -31,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,9 +81,13 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
             StickyCtaBar(modifier = Modifier.navigationBarsPadding()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryButton(
-                        text = if (state.isSyncing) L10n.string(L10n.homeSyncing) else L10n.string(L10n.syncNow),
+                        text = when {
+                            state.isSyncing -> L10n.string(L10n.homeSyncing)
+                            state.dryRunMode -> "执行 Dry Run 演练（不写入 HC）"
+                            else -> L10n.string(L10n.syncNow)
+                        },
                         onClick = viewModel::startSync,
-                        enabled = state.healthAvailable && metrics.isNotEmpty() && !state.isSyncing,
+                        enabled = (state.healthAvailable || state.dryRunMode) && metrics.isNotEmpty() && !state.isSyncing,
                         loading = state.isSyncing,
                         icon = AppIcons.Sync,
                     )
@@ -103,11 +112,121 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
                 .padding(top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                daysLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // Dry Run + Custom Date Range Control Card
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Dry Run 演练模式", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (state.dryRunMode) "仅读取与解析转换，不实际写入 Health Connect" else "关闭：同步将写入 Health Connect",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.dryRunMode,
+                            onCheckedChange = viewModel::setDryRun,
+                            enabled = !state.isSyncing,
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SyncRangeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = state.rangeMode == mode,
+                                onClick = { viewModel.setRangeMode(mode) },
+                                label = { Text(mode.label) },
+                            )
+                        }
+                    }
+
+                    when (state.rangeMode) {
+                        SyncRangeMode.ROLLING_DAYS -> {
+                            Text(
+                                daysLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        SyncRangeMode.SINGLE_DATE -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedButton(onClick = { viewModel.shiftFromDate(-1) }, enabled = !state.isSyncing) {
+                                    Text("< -1天")
+                                }
+                                Text(state.fromDate, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                OutlinedButton(onClick = { viewModel.shiftFromDate(1) }, enabled = !state.isSyncing) {
+                                    Text("+1天 >")
+                                }
+                            }
+                        }
+                        SyncRangeMode.DATE_RANGE -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedButton(onClick = { viewModel.shiftFromDate(-1) }, enabled = !state.isSyncing) { Text("起 -1") }
+                                Text("起: ${state.fromDate}", style = MaterialTheme.typography.labelMedium)
+                                OutlinedButton(onClick = { viewModel.shiftFromDate(1) }, enabled = !state.isSyncing) { Text("起 +1") }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedButton(onClick = { viewModel.shiftToDate(-1) }, enabled = !state.isSyncing) { Text("止 -1") }
+                                Text("止: ${state.toDate}", style = MaterialTheme.typography.labelMedium)
+                                OutlinedButton(onClick = { viewModel.shiftToDate(1) }, enabled = !state.isSyncing) { Text("止 +1") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick metric selector chips
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SyncMetric.entries.forEach { metric ->
+                    val selected = metric.key in state.enabledMetrics
+                    FilterChip(
+                        selected = selected,
+                        onClick = { viewModel.toggleMetric(metric.key, !selected) },
+                        label = { Text(L10n.metric(metric.key)) },
+                    )
+                }
+            }
+
+            if (state.latestFailedMetrics.isNotEmpty() && !state.isSyncing) {
+                OutlinedButton(
+                    onClick = viewModel::retryFailedMetrics,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("重试失败指标 (${state.latestFailedMetrics.joinToString()})")
+                }
+            }
 
             state.permissionError?.let { err ->
                 CompactBanner(err, isError = true)
@@ -162,6 +281,25 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
                             if (index < metrics.lastIndex) {
                                 HorizontalDivider(Modifier.padding(start = 48.dp))
                             }
+                        }
+                    }
+                }
+            }
+
+            if (state.recentHistory.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("最近同步历史", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        state.recentHistory.take(5).forEach { rep ->
+                            Text(
+                                "[${rep.mode}] ${rep.dateLabel ?: "rolling"} · ${rep.status} · ${rep.durationMs}ms",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                            )
                         }
                     }
                 }

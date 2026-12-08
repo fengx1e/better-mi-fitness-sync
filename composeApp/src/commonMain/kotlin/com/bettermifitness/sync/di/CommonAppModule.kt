@@ -10,16 +10,21 @@ import com.bettermifitness.sync.data.preferences.SyncSessionPort
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.repository.HealthRepository
 import com.bettermifitness.sync.data.repository.HealthSyncRunner
+import com.bettermifitness.sync.diagnostic.DiagnosticHistoryStore
+import com.bettermifitness.sync.diagnostic.DiagnosticInspector
+import com.bettermifitness.sync.diagnostic.HealthDiagnosticStore
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthWriter
 import com.bettermifitness.sync.sync.SyncCoordinator
+import com.bettermifitness.sync.ui.debug.DebugViewModel
 import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.login.LoginViewModel
 import com.bettermifitness.sync.ui.settings.SettingsViewModel
 import com.bettermifitness.sync.ui.sync.SyncViewModel
+import com.bettermifitness.sync.ui.viewer.HealthDataViewerViewModel
 import com.mifitness.miclient.auth.MiAuth
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModelOf
@@ -48,8 +53,16 @@ fun commonAppModule(): Module = module {
     single<HealthAvailability> { get<HealthWriter>() }
     single<HealthPermissionRequester> { get<HealthWriter>() }
 
-    single { HealthRepository(get(), get<HealthStore>()) }
+    single { DiagnosticHistoryStore() }
+    single { HealthRepository(get(), get<HealthStore>(), get<DiagnosticHistoryStore>()) }
     single<HealthSyncRunner> { get<HealthRepository>() }
+    single {
+        DiagnosticInspector(
+            session = get(),
+            diagnosticStore = get<HealthDiagnosticStore>(),
+            historyStore = get(),
+        )
+    }
     single {
         SyncCoordinator(
             session = get<SyncSessionPort>(),
@@ -72,4 +85,6 @@ fun commonAppModule(): Module = module {
     viewModelOf(::HomeViewModel)
     viewModelOf(::SyncViewModel)
     viewModelOf(::SettingsViewModel)
+    viewModelOf(::HealthDataViewerViewModel)
+    viewModelOf(::DebugViewModel)
 }

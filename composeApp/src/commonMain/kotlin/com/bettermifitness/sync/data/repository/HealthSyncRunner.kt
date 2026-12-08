@@ -15,5 +15,15 @@ interface HealthSyncRunner {
         enabled: Set<String>,
     ): SyncRunResult
 
+    /** Extended sync entry supporting Dry Run mode and diagnostic trigger metadata. */
+    suspend fun syncAllWithOptions(
+        from: String,
+        to: String,
+        enabled: Set<String>,
+        dryRun: Boolean = false,
+        trigger: String = "MANUAL",
+        dateLabel: String? = null,
+    ): SyncRunResult = syncAll(from, to, enabled)
+
     fun resetProgress()
 }

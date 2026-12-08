@@ -41,6 +41,7 @@ data class HomeUiState(
     val totalMetricsCount: Int = SyncMetric.entries.size,
     val rangeDays: Int = 7,
     val autoSync: Boolean = false,
+    val dryRunMode: Boolean = false,
     val canSync: Boolean = false,
     val isSyncing: Boolean = false,
     val healthServiceName: String = "",
@@ -103,6 +104,7 @@ class HomeViewModel(
             enabled = snap.enabledMetrics,
             rangeDays = snap.syncRangeDays,
             autoSync = snap.autoSync,
+            dryRunMode = snap.dryRunMode,
         )
     }
 
@@ -131,6 +133,7 @@ class HomeViewModel(
                 totalMetricsCount = SyncMetric.entries.size,
                 rangeDays = prefsSnap.rangeDays,
                 autoSync = prefsSnap.autoSync,
+                dryRunMode = prefsSnap.dryRunMode,
                 canSync = prefsSnap.enabled.isNotEmpty(),
                 healthServiceName = health.serviceName,
                 healthReady = health.isReady,
@@ -256,5 +259,6 @@ class HomeViewModel(
         val enabled: Set<String>,
         val rangeDays: Int,
         val autoSync: Boolean,
+        val dryRunMode: Boolean,
     )
 }

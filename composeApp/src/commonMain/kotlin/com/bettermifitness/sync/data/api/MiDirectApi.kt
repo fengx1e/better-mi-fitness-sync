@@ -8,11 +8,14 @@ import com.mifitness.miclient.gps.SportGpsBinary
 import com.mifitness.miclient.gps.SportRecordBinary
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Direct-to-Mi implementation of the data API. Uses [MiDataClient] to make
@@ -141,6 +144,10 @@ class MiDirectApi(private val client: MiDataClient) {
                     time = obj["time"]?.jsonPrimitive?.long ?: 0,
                     value = valueStr,
                     category = obj["category"]?.jsonPrimitive?.content,
+                    sid = obj["sid"]?.jsonPrimitive?.content,
+                    zoneOffset = obj["zone_offset"]?.jsonPrimitive?.intOrNull,
+                    updateTime = obj["update_time"]?.jsonPrimitive?.longOrNull,
+                    rawJson = sanitizeEntryJson(obj),
                 )
             }
             pages++
@@ -337,6 +344,10 @@ class MiDirectApi(private val client: MiDataClient) {
                 key = entry["key"]?.jsonPrimitive?.content,
                 time = entry["time"]?.jsonPrimitive?.long ?: 0,
                 value = entry["value"]?.jsonPrimitive?.content ?: "",
+                sid = entry["sid"]?.jsonPrimitive?.content,
+                zoneOffset = entry["zone_offset"]?.jsonPrimitive?.intOrNull,
+                updateTime = entry["update_time"]?.jsonPrimitive?.longOrNull,
+                rawJson = sanitizeEntryJson(entry),
             )
         } ?: emptyList()
         return FitnessResponse(
@@ -359,6 +370,10 @@ class MiDirectApi(private val client: MiDataClient) {
                 key = entry["key"]?.jsonPrimitive?.content,
                 time = entry["time"]?.jsonPrimitive?.long ?: 0,
                 value = entry["value"]?.jsonPrimitive?.content ?: "",
+                sid = entry["sid"]?.jsonPrimitive?.content,
+                zoneOffset = entry["zone_offset"]?.jsonPrimitive?.intOrNull,
+                updateTime = entry["update_time"]?.jsonPrimitive?.longOrNull,
+                rawJson = sanitizeEntryJson(entry),
             )
         } ?: emptyList()
         return FitnessResponse(
@@ -366,6 +381,20 @@ class MiDirectApi(private val client: MiDataClient) {
             code = obj["code"]?.jsonPrimitive?.content?.toIntOrNull(),
             message = obj["message"]?.jsonPrimitive?.content,
         )
+    }
+
+    /** Strips user identifier fields while preserving all device/source/health metadata for debugging. */
+    private fun sanitizeEntryJson(entry: JsonObject): String {
+        val filtered = entry.filterKeys { k ->
+            val lower = k.lowercase()
+            lower != "uid" &&
+                lower != "user_id" &&
+                lower != "userid" &&
+                !lower.contains("token") &&
+                !lower.contains("cookie") &&
+                !lower.contains("secret")
+        }
+        return JsonObject(filtered).toString()
     }
 
     private fun parseUserProfile(element: JsonElement?): UserProfile? {

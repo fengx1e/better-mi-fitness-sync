@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.theme.BrandColors
 import com.bettermifitness.sync.theme.BrandShapes
@@ -60,6 +61,8 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     onSyncClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onHealthDataClick: () -> Unit = {},
+    onDebugClick: () -> Unit = {},
     onLogout: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -152,6 +155,24 @@ fun HomeScreen(
                 BlockingBannerCard(banner)
             }
 
+            if (DiagnosticPlatform.isDebugBuild() || state.dryRunMode) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                ) {
+                    Text(
+                        buildString {
+                            append("包名: ${DiagnosticPlatform.appPackageName()}")
+                            if (state.dryRunMode) append(" · Dry Run 模式已开启（只读不写入）")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
             SetupSection(
                 state = state,
                 healthName = healthName,
@@ -159,6 +180,12 @@ fun HomeScreen(
                     if (state.healthNeedsAction) viewModel.openHealthService()
                 },
                 onSyncOptionsClick = onSettingsClick,
+            )
+
+            DiagnosticSection(
+                onHealthDataClick = onHealthDataClick,
+                onDebugClick = onDebugClick,
+                onSyncControlClick = onSyncClick,
             )
 
             ActivitySection(state = state)
@@ -416,6 +443,54 @@ private fun SetupRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.size(16.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticSection(
+    onHealthDataClick: () -> Unit,
+    onDebugClick: () -> Unit,
+    onSyncControlClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SectionLabel("健康数据与同步诊断")
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column {
+                SetupRow(
+                    icon = AppIcons.DirectionsWalk,
+                    badgeColor = Color(0xFF0A84FF),
+                    title = "健康数据查看",
+                    detail = "按日期对照小米云端、转换结果与 Health Connect 回读",
+                    showChevron = true,
+                    onClick = onHealthDataClick,
+                )
+                HorizontalDivider(Modifier.padding(start = 52.dp))
+                SetupRow(
+                    icon = AppIcons.Tune,
+                    badgeColor = Color(0xFFFF9500),
+                    title = "Debug 调试与链路诊断",
+                    detail = "原始 API、设备源 sid、写入计划、幂等测试与 JSON 导出",
+                    showChevron = true,
+                    onClick = onDebugClick,
+                )
+                HorizontalDivider(Modifier.padding(start = 52.dp))
+                SetupRow(
+                    icon = AppIcons.Sync,
+                    badgeColor = Color(0xFF34C759),
+                    title = "高级同步控制",
+                    detail = "指定日期/范围同步、Dry Run 演练与同步历史",
+                    showChevron = true,
+                    onClick = onSyncControlClick,
+                )
+            }
         }
     }
 }

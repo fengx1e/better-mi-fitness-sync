@@ -71,6 +71,12 @@ class SyncCoordinator(
         recordAsBackground: Boolean = false,
         resetProgress: Boolean = false,
         userInitiated: Boolean = true,
+        customFromIso: String? = null,
+        customToIso: String? = null,
+        enabledMetricsOverride: Set<String>? = null,
+        dryRunOverride: Boolean? = null,
+        dateLabel: String? = null,
+        trigger: String = if (recordAsBackground) "AUTO_BG" else "MANUAL",
     ): SyncOutcome {
         if (!runMutex.tryLock()) {
             return SyncOutcome.AlreadyRunning
@@ -84,6 +90,12 @@ class SyncCoordinator(
                 recordAsBackground = recordAsBackground,
                 resetProgress = resetProgress,
                 userInitiated = userInitiated,
+                customFromIso = customFromIso,
+                customToIso = customToIso,
+                enabledMetricsOverride = enabledMetricsOverride,
+                dryRunOverride = dryRunOverride,
+                dateLabel = dateLabel,
+                trigger = trigger,
             )
             // Do not clobber last sync prefs when we never started work.
             if (outcome !is SyncOutcome.AlreadyRunning) {
@@ -104,6 +116,12 @@ class SyncCoordinator(
         recordAsBackground: Boolean,
         resetProgress: Boolean,
         userInitiated: Boolean,
+        customFromIso: String?,
+        customToIso: String?,
+        enabledMetricsOverride: Set<String>?,
+        dryRunOverride: Boolean?,
+        dateLabel: String?,
+        trigger: String,
     ): SyncOutcome {
         val token = credentials.token.first()
         if (token.isNullOrEmpty()) {
@@ -125,22 +143,26 @@ class SyncCoordinator(
             return SyncOutcome.Skipped
         }
 
-        if (!healthAvailability.isAvailable()) {
-            return SyncOutcome.HealthUnavailable
-        }
+        val isDryRun = dryRunOverride ?: syncPreferences.dryRunMode.first()
 
-        if (requestHealthPermissions) {
-            try {
-                healthPermissions.requestPermissions()
-            } catch (e: Exception) {
-                return SyncOutcome.Failed(
-                    message = e.message ?: "Health permissions denied",
-                    retryable = false,
-                )
+        if (!isDryRun) {
+            if (!healthAvailability.isAvailable()) {
+                return SyncOutcome.HealthUnavailable
+            }
+
+            if (requestHealthPermissions) {
+                try {
+                    healthPermissions.requestPermissions()
+                } catch (e: Exception) {
+                    return SyncOutcome.Failed(
+                        message = e.message ?: "Health permissions denied",
+                        retryable = false,
+                    )
+                }
             }
         }
 
-        val enabled = syncPreferences.enabledMetrics.first()
+        val enabled = enabledMetricsOverride ?: syncPreferences.enabledMetrics.first()
         if (enabled.isEmpty()) {
             return SyncOutcome.Skipped
         }
@@ -154,10 +176,15 @@ class SyncCoordinator(
         return try {
             if (resetProgress) repository.resetProgress()
             val now = Clock.System.now()
-            val result = repository.syncAll(
-                from = now.minus(days.days).toString(),
-                to = now.toString(),
+            val fromStr = customFromIso ?: now.minus(days.days).toString()
+            val toStr = customToIso ?: now.toString()
+            val result = repository.syncAllWithOptions(
+                from = fromStr,
+                to = toStr,
                 enabled = enabled,
+                dryRun = isDryRun,
+                trigger = trigger,
+                dateLabel = dateLabel,
             )
             mapRunResult(result, now.toString(), recordAsBackground, userInitiated, requireAutoSync)
         } catch (e: Exception) {

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +60,10 @@ class SyncPreferences(
         it[SYNC_RANGE_DAYS_KEY] ?: 7
     }
 
+    override val dryRunMode: Flow<Boolean> = dataStore.data.map {
+        it[DRY_RUN_MODE_KEY]?.toBooleanStrictOrNull() ?: DiagnosticPlatform.isDebugBuild()
+    }
+
     /**
      * Hot snapshot shared by all screens: single DataStore subscription for the
      * whole process. Started eagerly so the first emission lands before screens
@@ -66,24 +71,32 @@ class SyncPreferences(
      * Sync/config writes still go through the suspend setters below.
      */
     val snapshot: StateFlow<UserPrefsSnapshot> = combine(
-        enabledMetrics,
-        syncRangeDays,
-        autoSync,
+        combine(enabledMetrics, syncRangeDays, autoSync, dryRunMode) { enabled, rangeDays, auto, dryRun ->
+            BaseConfig(enabled, rangeDays, auto, dryRun)
+        },
         lastSyncTime,
         lastBackgroundSyncTime,
-    ) { enabled, rangeDays, auto, lastSync, lastBg ->
+    ) { cfg, lastSync, lastBg ->
         UserPrefsSnapshot(
             ready = true,
-            enabledMetrics = enabled,
-            syncRangeDays = rangeDays,
-            autoSync = auto,
+            enabledMetrics = cfg.enabled,
+            syncRangeDays = cfg.rangeDays,
+            autoSync = cfg.auto,
+            dryRunMode = cfg.dryRun,
             lastSyncTime = lastSync,
             lastBackgroundSyncTime = lastBg,
         )
     }.stateIn(
         scope = prefsScope,
         started = SharingStarted.Eagerly,
-        initialValue = UserPrefsSnapshot(),
+        initialValue = UserPrefsSnapshot(dryRunMode = DiagnosticPlatform.isDebugBuild()),
+    )
+
+    private data class BaseConfig(
+        val enabled: Set<String>,
+        val rangeDays: Int,
+        val auto: Boolean,
+        val dryRun: Boolean,
     )
 
     override suspend fun updateLastSync(timestamp: String) {
@@ -132,6 +145,10 @@ class SyncPreferences(
         dataStore.edit { it[SYNC_RANGE_DAYS_KEY] = days }
     }
 
+    suspend fun setDryRunMode(enabled: Boolean) {
+        dataStore.edit { it[DRY_RUN_MODE_KEY] = enabled.toString() }
+    }
+
     companion object {
         val ALL_METRIC_KEYS = setOf(
             "heart_rate",
@@ -160,5 +177,6 @@ class SyncPreferences(
         private val AUTO_SYNC_KEY = stringPreferencesKey("auto_sync")
         private val ENABLED_METRICS_KEY = stringSetPreferencesKey("enabled_metrics")
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
+        private val DRY_RUN_MODE_KEY = stringPreferencesKey("dry_run_mode")
     }
 }

@@ -37,10 +37,31 @@ data class RawFitnessEntry(
     val key: String? = null,
     val time: Long = 0,
     val value: String = "",
+    val sid: String? = null,
+    val zoneOffset: Int? = null,
+    val updateTime: Long? = null,
+    val rawJson: String? = null,
 )
 
-fun HeartRateEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(key, time, value)
-fun SleepEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(key, time, value)
+fun HeartRateEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(
+    key = key,
+    time = time,
+    value = value,
+    sid = sid,
+    zoneOffset = zoneOffset,
+    updateTime = updateTime,
+    rawJson = rawJson,
+)
+
+fun SleepEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(
+    key = key,
+    time = time,
+    value = value,
+    sid = sid,
+    zoneOffset = zoneOffset,
+    updateTime = updateTime,
+    rawJson = rawJson,
+)
 
 /**
  * Pure Mi API JSON → domain sample converters.

@@ -6,6 +6,9 @@ import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.repository.HealthRepository
 import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncState
+import com.bettermifitness.sync.diagnostic.DiagnosticHistoryStore
+import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
+import com.bettermifitness.sync.diagnostic.DiagnosticSyncReport
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.i18n.L10n
@@ -20,6 +23,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class SyncRangeMode(val label: String) {
+    ROLLING_DAYS("最近 N 天"),
+    SINGLE_DATE("指定单日"),
+    DATE_RANGE("日期范围"),
+}
+
 data class SyncUiState(
     val isSyncing: Boolean = false,
     val healthAvailable: Boolean = true,
@@ -30,15 +39,23 @@ data class SyncUiState(
     val outcomeIsWarning: Boolean = false,
     val healthServiceName: String = "",
     val rangeDays: Int = 7,
+    val dryRunMode: Boolean = DiagnosticPlatform.isDebugBuild(),
+    val rangeMode: SyncRangeMode = SyncRangeMode.ROLLING_DAYS,
+    val fromDate: String = DiagnosticPlatform.shiftLocalDate(DiagnosticPlatform.currentLocalDate(), -1),
+    val toDate: String = DiagnosticPlatform.shiftLocalDate(DiagnosticPlatform.currentLocalDate(), -1),
     /** Empty until prefs load — rows render only once. */
     val enabledMetrics: Set<String> = emptySet(),
     /** False until the first hot-snapshot emission — screens hold skeleton. */
     val prefsReady: Boolean = false,
     val progress: SyncProgress = SyncProgress(),
     val readinessChecked: Boolean = false,
+    val recentHistory: List<DiagnosticSyncReport> = emptyList(),
 ) {
     val visibleMetrics: List<SyncMetric>
         get() = SyncMetric.entries.filter { it.key in enabledMetrics }
+
+    val latestFailedMetrics: List<String>
+        get() = recentHistory.firstOrNull()?.failedMetrics.orEmpty()
 }
 
 /**
@@ -51,6 +68,7 @@ class SyncViewModel(
     private val healthPermissions: HealthPermissionRequester,
     private val syncPreferences: SyncPreferences,
     private val syncCoordinator: SyncCoordinator,
+    private val diagnosticHistory: DiagnosticHistoryStore,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(
@@ -62,7 +80,8 @@ class SyncViewModel(
         repository.syncProgress,
         syncPreferences.snapshot,
         syncCoordinator.isRunning,
-    ) { local, progress, snap, running ->
+        diagnosticHistory.syncHistory,
+    ) { local, progress, snap, running, history ->
         SyncUiState(
             // App-wide: still true after leaving and re-entering Sync.
             isSyncing = running,
@@ -73,10 +92,15 @@ class SyncViewModel(
             outcomeIsWarning = local.outcomeIsWarning,
             healthServiceName = local.healthServiceName,
             rangeDays = snap.syncRangeDays,
+            dryRunMode = snap.dryRunMode,
+            rangeMode = local.rangeMode,
+            fromDate = local.fromDate,
+            toDate = local.toDate,
             enabledMetrics = snap.enabledMetrics,
             prefsReady = snap.ready,
             progress = progress,
             readinessChecked = local.readinessChecked,
+            recentHistory = history.take(10),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -98,6 +122,45 @@ class SyncViewModel(
             // Fast path — coordinator still enforces single-flight.
             if (syncCoordinator.isRunning.value) return@launch
             runSync()
+        }
+    }
+
+    fun retryFailedMetrics() {
+        val failed = uiState.value.latestFailedMetrics
+        if (failed.isEmpty()) return
+        viewModelScope.launch {
+            if (syncCoordinator.isRunning.value) return@launch
+            runSync(metricsOverride = failed.toSet(), trigger = "RETRY_FAILED")
+        }
+    }
+
+    fun setDryRun(enabled: Boolean) {
+        viewModelScope.launch {
+            syncPreferences.setDryRunMode(enabled)
+        }
+    }
+
+    fun setRangeMode(mode: SyncRangeMode) {
+        local.update { it.copy(rangeMode = mode) }
+    }
+
+    fun shiftFromDate(deltaDays: Int) {
+        local.update {
+            val next = DiagnosticPlatform.shiftLocalDate(it.fromDate, deltaDays)
+            it.copy(
+                fromDate = next,
+                toDate = if (it.rangeMode == SyncRangeMode.SINGLE_DATE) next else it.toDate,
+            )
+        }
+    }
+
+    fun shiftToDate(deltaDays: Int) {
+        local.update { it.copy(toDate = DiagnosticPlatform.shiftLocalDate(it.toDate, deltaDays)) }
+    }
+
+    fun toggleMetric(key: String, enabled: Boolean) {
+        viewModelScope.launch {
+            syncPreferences.setMetricEnabled(key, enabled)
         }
     }
 
@@ -169,7 +232,10 @@ class SyncViewModel(
         }
     }
 
-    private suspend fun runSync() {
+    private suspend fun runSync(
+        metricsOverride: Set<String>? = null,
+        trigger: String = "MANUAL",
+    ) {
         local.update {
             it.copy(
                 permissionError = null,
@@ -177,12 +243,37 @@ class SyncViewModel(
                 outcomeIsWarning = false,
             )
         }
+        val loc = local.value
+        val (customFromIso, customToIso, dateLabel) = when (loc.rangeMode) {
+            SyncRangeMode.ROLLING_DAYS -> Triple(null, null, null)
+            SyncRangeMode.SINGLE_DATE -> {
+                val (s, e) = DiagnosticPlatform.localDateRangeToEpochSeconds(loc.fromDate, loc.fromDate)
+                Triple(
+                    DiagnosticPlatform.formatEpochIsoUtc(s),
+                    DiagnosticPlatform.formatEpochIsoUtc(e),
+                    loc.fromDate,
+                )
+            }
+            SyncRangeMode.DATE_RANGE -> {
+                val (s, e) = DiagnosticPlatform.localDateRangeToEpochSeconds(loc.fromDate, loc.toDate)
+                Triple(
+                    DiagnosticPlatform.formatEpochIsoUtc(s),
+                    DiagnosticPlatform.formatEpochIsoUtc(e),
+                    "${loc.fromDate}..${loc.toDate}",
+                )
+            }
+        }
         try {
             when (
                 val outcome = syncCoordinator.run(
-                    requestHealthPermissions = true,
-                    resetProgress = true,
+                    requestHealthPermissions = !uiState.value.dryRunMode,
+                    resetProgress = metricsOverride == null,
                     userInitiated = true,
+                    customFromIso = customFromIso,
+                    customToIso = customToIso,
+                    enabledMetricsOverride = metricsOverride,
+                    dateLabel = dateLabel,
+                    trigger = trigger,
                 )
             ) {
                 SyncOutcome.AlreadyRunning -> {
@@ -254,5 +345,8 @@ class SyncViewModel(
         val outcomeIsWarning: Boolean = false,
         val healthServiceName: String = "",
         val readinessChecked: Boolean = false,
+        val rangeMode: SyncRangeMode = SyncRangeMode.ROLLING_DAYS,
+        val fromDate: String = DiagnosticPlatform.shiftLocalDate(DiagnosticPlatform.currentLocalDate(), -1),
+        val toDate: String = DiagnosticPlatform.shiftLocalDate(DiagnosticPlatform.currentLocalDate(), -1),
     )
 }

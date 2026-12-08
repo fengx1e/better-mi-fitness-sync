@@ -2,6 +2,7 @@ package com.bettermifitness.sync.data.preferences
 
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /** ISP: auth token + credentials used by sync policy. */
 interface CredentialsPort {
@@ -32,6 +33,7 @@ interface SyncPreferencesPort {
     val autoSync: Flow<Boolean>
     val enabledMetrics: Flow<Set<String>>
     val syncRangeDays: Flow<Int>
+    val dryRunMode: Flow<Boolean> get() = flowOf(false)
     suspend fun updateLastSync(timestamp: String)
     suspend fun updateLastBackgroundSync(timestamp: String)
     suspend fun updateLastSyncOutcome(status: String, message: String?)
@@ -48,6 +50,7 @@ data class UserPrefsSnapshot(
     val enabledMetrics: Set<String> = emptySet(),
     val syncRangeDays: Int = 7,
     val autoSync: Boolean = false,
+    val dryRunMode: Boolean = false,
     val lastSyncTime: String? = null,
     val lastBackgroundSyncTime: String? = null,
 )

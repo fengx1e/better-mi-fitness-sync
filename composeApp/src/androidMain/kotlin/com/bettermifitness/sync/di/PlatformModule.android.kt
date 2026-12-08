@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import com.bettermifitness.sync.diagnostic.AndroidHealthDiagnosticStore
+import com.bettermifitness.sync.diagnostic.HealthDiagnosticStore
 import com.bettermifitness.sync.health.HealthWriter
 import okio.Path.Companion.toPath
 import org.koin.core.module.Module
@@ -31,4 +33,5 @@ actual fun platformModule(): Module = module {
         )
     }
     single { HealthWriter(appContext) }
+    single<HealthDiagnosticStore> { AndroidHealthDiagnosticStore(appContext) }
 }

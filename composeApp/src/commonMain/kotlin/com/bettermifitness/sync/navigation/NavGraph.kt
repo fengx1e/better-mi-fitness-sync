@@ -21,10 +21,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
+import com.bettermifitness.sync.ui.debug.DebugScreen
 import com.bettermifitness.sync.ui.home.HomeScreen
 import com.bettermifitness.sync.ui.login.LoginScreen
 import com.bettermifitness.sync.ui.settings.SettingsScreen
 import com.bettermifitness.sync.ui.sync.SyncScreen
+import com.bettermifitness.sync.ui.viewer.HealthDataViewerScreen
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.sharedKoinViewModel
 
@@ -32,6 +34,9 @@ private object Routes {
     const val HOME = "home"
     const val SETTINGS = "settings"
     const val SYNC = "sync"
+    const val HEALTH_DATA = "health_data"
+    const val DEBUG = "debug"
+    const val DEBUG_WITH_DATE = "debug/{date}"
 }
 
 // Login is not in NavHost, so Back from Home cannot pop to Login.
@@ -102,6 +107,8 @@ fun NavGraph() {
                         viewModel = entry.sharedKoinViewModel(navController),
                         onSyncClick = { navController.navigate(Routes.SYNC) },
                         onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                        onHealthDataClick = { navController.navigate(Routes.HEALTH_DATA) },
+                        onDebugClick = { navController.navigate(Routes.DEBUG) },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }
@@ -115,6 +122,28 @@ fun NavGraph() {
                 composable(Routes.SYNC) { entry ->
                     SyncScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Routes.HEALTH_DATA) { entry ->
+                    HealthDataViewerScreen(
+                        viewModel = entry.sharedKoinViewModel(navController),
+                        onBack = { navController.popBackStack() },
+                        onOpenDebug = { date -> navController.navigate("debug/$date") },
+                    )
+                }
+                composable(Routes.DEBUG) { entry ->
+                    DebugScreen(
+                        viewModel = entry.sharedKoinViewModel(navController),
+                        initialDate = null,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Routes.DEBUG_WITH_DATE) { entry ->
+                    val dateArg = entry.arguments?.getString("date")
+                    DebugScreen(
+                        viewModel = entry.sharedKoinViewModel(navController),
+                        initialDate = dateArg,
                         onBack = { navController.popBackStack() },
                     )
                 }
