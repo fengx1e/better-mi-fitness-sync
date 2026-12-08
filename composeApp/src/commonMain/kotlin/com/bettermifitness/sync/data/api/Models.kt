@@ -94,6 +94,8 @@ data class SleepSession(
     val hrvAnalysisTimeSec: Long? = null,
     /** Mi `timezone` field: offset in units of 15 minutes (28 → UTC+7). */
     val tzIn15Min: Int? = null,
+    /** Mi Cloud device/source identifier (`sid`), used to prefer wearable sleep over phone estimates. */
+    val sourceSid: String? = null,
 )
 
 @Serializable

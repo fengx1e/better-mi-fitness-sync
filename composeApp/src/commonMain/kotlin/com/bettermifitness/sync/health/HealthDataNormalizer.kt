@@ -237,7 +237,56 @@ object HealthDataNormalizer {
             byStart[cleaned.startTime] =
                 if (existing == null) cleaned else mergeSleepSessions(existing, cleaned)
         }
-        return byStart.values.sortedBy { it.startTime }
+        val sorted = byStart.values.sortedBy { it.startTime }
+        return deduplicateOverlappingSleepSessions(sorted)
+    }
+
+    /**
+     * Mi Cloud often returns both a wearable sleep session (`sid=<watch did>`, rich
+     * deep/light/REM stages) and a phone-estimated sleep session (`sid=hlth.gen_*`,
+     * single UNKNOWN stage) for the same night with slightly offset bedtimes.
+     * Deduplicate overlapping episodes by preferring sessions with real sleep stages
+     * and wearable sources while preserving non-overlapping naps and phone-only nights.
+     */
+    private fun deduplicateOverlappingSleepSessions(sorted: List<SleepSession>): List<SleepSession> {
+        if (sorted.size <= 1) return sorted
+        val kept = mutableListOf<SleepSession>()
+        for (candidate in sorted) {
+            val overlapIdx = kept.indexOfFirst { existing ->
+                isSameSleepEpisode(existing, candidate)
+            }
+            if (overlapIdx < 0) {
+                kept += candidate
+            } else if (isHigherQualitySleep(candidate, kept[overlapIdx])) {
+                kept[overlapIdx] = candidate
+            }
+        }
+        return kept.sortedBy { it.startTime }
+    }
+
+    private fun isSameSleepEpisode(a: SleepSession, b: SleepSession): Boolean {
+        val overlap = minOf(a.endTime, b.endTime) - maxOf(a.startTime, b.startTime)
+        if (overlap <= 0L) return false
+        val shorter = minOf(a.endTime - a.startTime, b.endTime - b.startTime).coerceAtLeast(1L)
+        return overlap >= 30 * 60L || overlap * 2L >= shorter
+    }
+
+    private fun isHigherQualitySleep(candidate: SleepSession, existing: SleepSession): Boolean {
+        val candKnown = candidate.stages.count { miSleepStageKind(it.stage) != MiSleepStageKind.UNKNOWN }
+        val existKnown = existing.stages.count { miSleepStageKind(it.stage) != MiSleepStageKind.UNKNOWN }
+        if ((candKnown > 0) != (existKnown > 0)) return candKnown > 0
+        if (candKnown != existKnown) return candKnown > existKnown
+
+        val candWearable = !candidate.sourceSid.isNullOrBlank() &&
+            !candidate.sourceSid.startsWith("hlth.gen_", ignoreCase = true)
+        val existWearable = !existing.sourceSid.isNullOrBlank() &&
+            !existing.sourceSid.startsWith("hlth.gen_", ignoreCase = true)
+        if (candWearable != existWearable) return candWearable
+
+        if ((candidate.avgHrvMs != null) != (existing.avgHrvMs != null)) {
+            return candidate.avgHrvMs != null
+        }
+        return (candidate.endTime - candidate.startTime) > (existing.endTime - existing.startTime)
     }
 
     private fun cleanSleepSession(
@@ -282,6 +331,7 @@ object HealthDataNormalizer {
                 ?.let { toEpochSeconds(it) }
                 ?.takeIf { usablePoint(it, nowEpochSeconds) },
             tzIn15Min = session.tzIn15Min,
+            sourceSid = session.sourceSid,
         )
     }
 
@@ -309,6 +359,9 @@ object HealthDataNormalizer {
             maxHrvMs = a.maxHrvMs ?: b.maxHrvMs,
             hrvAnalysisTimeSec = a.hrvAnalysisTimeSec ?: b.hrvAnalysisTimeSec,
             tzIn15Min = a.tzIn15Min ?: b.tzIn15Min,
+            sourceSid = a.sourceSid?.takeUnless { it.startsWith("hlth.gen_", ignoreCase = true) }
+                ?: b.sourceSid
+                ?: a.sourceSid,
         )
     }
 

@@ -1,8 +1,11 @@
 package com.bettermifitness.sync.diagnostic
 
+import com.bettermifitness.sync.data.api.SleepSession
+import com.bettermifitness.sync.data.api.SleepStage
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.parse.RawFitnessEntry
+import com.bettermifitness.sync.health.HealthDataNormalizer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -103,5 +106,51 @@ class DiagnosticAnalyzerTest {
         assertEquals(1, out.size)
         // Wearable preferred over phone-generated calorie estimate when present in the same window
         assertEquals(2.0, out[0].kilocalories, 0.01)
+    }
+
+    @Test
+    fun normalizeSleep_deduplicatesOverlappingPhoneSleepKeepingWatchStagedSession() {
+        // Real 2026-12-05 scenario: Watch S4 (01:46..09:10, rich stages) vs Phone (02:14..09:29, 1 UNKNOWN stage)
+        val watchStart = 1_796_406_360L
+        val watchEnd = 1_796_433_000L
+        val phoneStart = 1_796_408_083L
+        val phoneEnd = 1_796_434_158L
+        val napStart = 1_796_450_000L
+        val napEnd = 1_796_451_800L
+
+        val watchSession = SleepSession(
+            startTime = watchStart,
+            endTime = watchEnd,
+            stages = listOf(
+                SleepStage(watchStart, watchStart + 7_200, 2), // deep
+                SleepStage(watchStart + 7_200, watchStart + 20_000, 3), // light
+                SleepStage(watchStart + 20_000, watchEnd, 4), // REM
+            ),
+            sourceSid = "886438714",
+        )
+        val phoneSession = SleepSession(
+            startTime = phoneStart,
+            endTime = phoneEnd,
+            stages = listOf(
+                SleepStage(phoneStart, phoneEnd, 0), // UNKNOWN stage
+            ),
+            sourceSid = "hlth.gen_119629705904393",
+        )
+        val afternoonNap = SleepSession(
+            startTime = napStart,
+            endTime = napEnd,
+            stages = listOf(SleepStage(napStart, napEnd, 3)),
+            sourceSid = "886438714",
+        )
+
+        val out = HealthDataNormalizer.normalizeSleep(
+            listOf(phoneSession, watchSession, afternoonNap),
+            nowEpochSeconds = napEnd + 3600L,
+        )
+        // Overlapping phone duplicate dropped; Watch night session + afternoon nap kept!
+        assertEquals(2, out.size)
+        assertEquals(watchStart, out[0].startTime)
+        assertEquals("886438714", out[0].sourceSid)
+        assertEquals(napStart, out[1].startTime)
     }
 }

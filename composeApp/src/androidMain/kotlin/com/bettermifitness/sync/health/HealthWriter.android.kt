@@ -147,7 +147,8 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 },
                 metadata = Metadata.manualEntry(
                     clientRecordId = HealthRecordIds.heartRateWindow(windowStart),
-                    clientRecordVersion = HealthRecordIds.version(
+                    clientRecordVersion = HealthRecordIds.counterVersion(
+                        ordered.size.toLong(),
                         ordered.joinToString("|") { "${it.timestamp}:${it.bpm}:${it.tzIn15Min}" },
                     ),
                 ),
@@ -160,19 +161,46 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     actual override suspend fun writeRestingHeartRate(samples: List<HeartRateSample>) {
         val clean = HealthDataNormalizer.normalizeHeartRate(samples)
         if (clean.isEmpty()) return
-        val records = clean.map { sample ->
+
+        // Read existing self-owned RHR records in range so updated daily RHR values (e.g. 71 -> 68 bpm)
+        // always get a strictly higher version than any prior FNV-1a hash version while identical
+        // values stay idempotent no-ops.
+        val existingByClientId = try {
+            val minT = Instant.ofEpochSecond(clean.minOf { it.timestamp } - 60L)
+            val maxT = Instant.ofEpochSecond(clean.maxOf { it.timestamp } + 60L)
+            val selfPkg = context.packageName
+            client.readRecords(
+                ReadRecordsRequest(
+                    RestingHeartRateRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(minT, maxT),
+                ),
+            ).records
+                .filter { it.metadata.dataOrigin.packageName == selfPkg && it.metadata.clientRecordId != null }
+                .associateBy { it.metadata.clientRecordId!! }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+
+        val records = clean.mapNotNull { sample ->
             val time = Instant.ofEpochSecond(sample.timestamp)
+            val clientId = HealthRecordIds.restingHeartRate(sample.timestamp)
+            val existing = existingByClientId[clientId]
+            if (existing != null && existing.beatsPerMinute == sample.bpm.toLong()) {
+                return@mapNotNull null
+            }
+            val baseVer = HealthRecordIds.version(sample.timestamp, sample.bpm, sample.tzIn15Min)
+            val version = if (existing != null) {
+                maxOf(existing.metadata.clientRecordVersion + 1L, baseVer)
+            } else {
+                baseVer
+            }
             RestingHeartRateRecord(
                 time = time,
                 zoneOffset = ZoneOffsetResolver.fromMiOrSystem(sample.tzIn15Min, time),
                 beatsPerMinute = sample.bpm.toLong(),
                 metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.restingHeartRate(sample.timestamp),
-                    clientRecordVersion = HealthRecordIds.version(
-                        sample.timestamp,
-                        sample.bpm,
-                        sample.tzIn15Min,
-                    ),
+                    clientRecordId = clientId,
+                    clientRecordVersion = version,
                 ),
             )
         }
@@ -182,6 +210,41 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     actual override suspend fun writeSleep(sessions: List<SleepSession>) {
         val clean = HealthDataNormalizer.normalizeSleep(sessions)
         if (clean.isEmpty()) return
+
+        // Clean up any legacy self-owned overlapping duplicate sleep sessions (e.g. phone-estimated
+        // `hlth.gen_*` sleep rows previously written alongside Watch S4 sessions).
+        val keptIds = clean.map { HealthRecordIds.sleepSession(it.startTime) }.toSet()
+        try {
+            val minT = Instant.ofEpochSecond(clean.minOf { it.startTime } - 3600L)
+            val maxT = Instant.ofEpochSecond(clean.maxOf { it.endTime } + 3600L)
+            val selfPkg = context.packageName
+            val existingSelf = client.readRecords(
+                ReadRecordsRequest(
+                    SleepSessionRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(minT, maxT),
+                ),
+            ).records.filter { it.metadata.dataOrigin.packageName == selfPkg }
+
+            val staleDupUids = existingSelf.filter { rec ->
+                val cid = rec.metadata.clientRecordId
+                cid !in keptIds && clean.any { kept ->
+                    val overlap = minOf(rec.endTime.epochSecond, kept.endTime) -
+                        maxOf(rec.startTime.epochSecond, kept.startTime)
+                    overlap >= 30 * 60L
+                }
+            }.map { it.metadata.id }
+
+            if (staleDupUids.isNotEmpty()) {
+                client.deleteRecords(
+                    SleepSessionRecord::class,
+                    recordIdsList = staleDupUids,
+                    clientRecordIdsList = emptyList(),
+                )
+            }
+        } catch (_: Exception) {
+            // Optional cleanup when READ_SLEEP is granted
+        }
+
         val records = clean.mapNotNull { session ->
             val start = Instant.ofEpochSecond(session.startTime)
             val end = Instant.ofEpochSecond(session.endTime)

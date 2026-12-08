@@ -715,6 +715,7 @@ object MiFitnessParsers {
                 maxHrvMs = maxHrv,
                 hrvAnalysisTimeSec = hrvAnalysis,
                 tzIn15Min = obj.miTimezoneOrNull(),
+                sourceSid = entry.sid,
             )
         } catch (_: Exception) {
             null
