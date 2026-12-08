@@ -124,13 +124,18 @@ data class StepsRecord(
     val steps: Int,
     val distance: Double = 0.0,
     val calories: Double = 0.0,
-    /** Mi `timezone` from first sample in the hour bucket, if present. */
+    /** Mi `timezone` from first sample in the bucket, if present. */
     val tzIn15Min: Int? = null,
     /**
      * True when workout-overlap steps were subtracted (issue #51). Writers use it
      * to bump the record version so the correction overwrites inflated history.
      */
     val workoutAdjusted: Boolean = false,
+    /**
+     * Bucket duration in seconds: 60 for minute-level deduplicated steps,
+     * 3600 for legacy hourly buckets.
+     */
+    val durationSec: Long = 3600L,
 )
 
 // --- SpO2 ---

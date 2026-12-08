@@ -26,6 +26,7 @@ import androidx.health.connect.client.records.StepsCadenceRecord
 import androidx.health.connect.client.records.StepsRecord as HcStepsRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
@@ -220,13 +221,47 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     actual override suspend fun writeSteps(records: List<StepsRecord>) {
         val clean = HealthDataNormalizer.normalizeSteps(records)
         if (clean.isEmpty()) return
+        val now = Instant.now()
+        val hasMinuteRecords = clean.any { it.durationSec <= 60L }
+
+        // If writing minute-level records, remove any legacy self-owned hourly buckets
+        // ("mifit-steps-<hourStart>") for the same hours so upgrading from older versions
+        // never double-counts legacy hourly + new minute records within this package.
+        if (hasMinuteRecords) {
+            val legacyHourlyIds = clean
+                .filter { it.durationSec <= 60L }
+                .map { (it.date.toLong() / 3600L) * 3600L }
+                .distinct()
+                .map { HealthRecordIds.steps(it) }
+            if (legacyHourlyIds.isNotEmpty()) {
+                legacyHourlyIds.chunked(100).forEach { chunk ->
+                    try {
+                        client.deleteRecords(
+                            HcStepsRecord::class,
+                            recordIdsList = emptyList(),
+                            clientRecordIdsList = chunk,
+                        )
+                    } catch (_: Exception) {
+                        // Ignore if no legacy hourly records exist or delete not supported
+                    }
+                }
+            }
+        }
+
+        val watchDevice = Device(type = Device.TYPE_WATCH)
         val hcRecords = clean.mapNotNull { record ->
             val ts = record.date.toLong()
             val start = Instant.ofEpochSecond(ts)
-            // Clamp open hour end so HC never sees endTime in the future (issue #10 class).
-            val end = minOf(start.plusSeconds(3599), Instant.now())
+            val isMinute = record.durationSec <= 60L
+            val spanSec = if (isMinute) record.durationSec else 3599L
+            // Clamp open bucket end so HC never sees endTime in the future (issue #10 class).
+            val end = minOf(start.plusSeconds(spanSec), now)
             if (!end.isAfter(start)) return@mapNotNull null
             val zo = ZoneOffsetResolver.fromMiOrSystem(record.tzIn15Min, start)
+            val recordId = if (isMinute) HealthRecordIds.stepsMinute(ts) else HealthRecordIds.steps(ts)
+            val version = HealthRecordIds.counterVersion(record.steps.toLong(), ts) +
+                (if (isMinute) HealthRecordIds.DEDUP_V2_VERSION_BUMP else 0L) +
+                (if (record.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L)
 
             HcStepsRecord(
                 startTime = start,
@@ -234,13 +269,10 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 startZoneOffset = zo,
                 endZoneOffset = zo,
                 count = record.steps.toLong(),
-                metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.steps(ts),
-                    // Higher step counts during the day should replace earlier partial buckets.
-                    // Workout-adjusted buckets carry a bump so the (lower) corrected value
-                    // still overwrites previously synced inflated history (issue #51).
-                    clientRecordVersion = HealthRecordIds.counterVersion(record.steps.toLong(), ts) +
-                        if (record.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                metadata = Metadata.autoRecorded(
+                    device = watchDevice,
+                    clientRecordId = recordId,
+                    clientRecordVersion = version,
                 ),
             )
         }
@@ -261,12 +293,12 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 distance = Length.meters(s.meters),
                 metadata = Metadata.manualEntry(
                     clientRecordId = HealthRecordIds.distance(s.startTime),
-                    // Counter-based so mid-day growth still wins; adjusted buckets carry a
-                    // bump so the correction overwrites inflated history (issue #51).
+                    // Counter-based + v2 dedup bump so deduplicated distance overwrites inflated v1 history.
                     clientRecordVersion = HealthRecordIds.counterVersion(
                         (s.meters * 1000).roundToLong(),
                         s.startTime,
-                    ) + if (s.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                    ) + HealthRecordIds.DEDUP_V2_VERSION_BUMP +
+                        if (s.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
                 ),
             )
         }
@@ -287,12 +319,12 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 energy = Energy.kilocalories(s.kilocalories),
                 metadata = Metadata.manualEntry(
                     clientRecordId = HealthRecordIds.activeCalories(s.startTime),
-                    // Counter-based so mid-day growth still wins; adjusted buckets carry a
-                    // bump so the correction overwrites inflated history (issue #51).
+                    // Counter-based + v2 dedup bump so deduplicated calories overwrite inflated v1 history.
                     clientRecordVersion = HealthRecordIds.counterVersion(
                         (s.kilocalories * 1000).roundToLong(),
                         s.startTime,
-                    ) + if (s.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                    ) + HealthRecordIds.DEDUP_V2_VERSION_BUMP +
+                        if (s.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
                 ),
             )
         }

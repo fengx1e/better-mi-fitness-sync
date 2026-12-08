@@ -76,18 +76,24 @@ class DiagnosticInspector(
             }
         }
 
+        val paddedFromIso = DiagnosticPlatform.formatEpochIsoUtc((startSec - 86_400L).coerceAtLeast(0L))
+
         suspend fun fetchByTime(key: String): List<HeartRateEntry> {
             val all = mutableListOf<HeartRateEntry>()
             var next: String? = null
             var pages = 0
             while (pages < 60) {
-                val res = session.api.getDataByTime(key, fromIso, toIso, next).result ?: break
+                val res = session.api.getDataByTime(key, paddedFromIso, toIso, next).result ?: break
                 all += res.dataList
                 pages++
+                val oldest = res.dataList.minOfOrNull { it.time }
+                if (oldest != null && oldest > 0L && oldest < startSec - 3600L) break
                 if (!res.hasMore || res.nextKey.isNullOrEmpty()) break
                 next = res.nextKey
             }
-            return all
+            return all.filter { entry ->
+                entry.time == 0L || (entry.time in startSec until endSec)
+            }
         }
 
         // Fetch Mi Cloud + Health Connect concurrently
@@ -204,9 +210,9 @@ class DiagnosticInspector(
             nowEpochSec = nowSec,
         )
 
-        val parsedStepsHourly = MiFitnessParsers.parseHourlySteps(rawSteps)
-        val adjustedStepsHourly = HealthDataNormalizer.subtractWorkoutSteps(parsedStepsHourly, dayWorkouts)
-        val plannedSteps = DiagnosticAnalyzer.buildPlannedStepRecords(adjustedStepsHourly, nowSec, "PLANNED")
+        val parsedStepsMinute = MiFitnessParsers.parseMinuteSteps(rawSteps)
+        val adjustedStepsMinute = HealthDataNormalizer.subtractWorkoutSteps(parsedStepsMinute, dayWorkouts)
+        val plannedSteps = DiagnosticAnalyzer.buildPlannedStepRecords(adjustedStepsMinute, nowSec, "PLANNED")
 
         val parsedDistance = MiFitnessParsers.parseHourlyDistanceFromSteps(rawSteps)
         val adjustedDistance = HealthDataNormalizer.subtractWorkoutDistance(parsedDistance, dayWorkouts)
@@ -338,7 +344,7 @@ class DiagnosticInspector(
                 metricKey = "steps",
                 displayTitle = "步数 / Steps",
                 miRawSummary = "${stepsBreakdown.rawSumSteps} (${stepsBreakdown.rawValidStepRows} rows, ${stepsBreakdown.bySource.size} sids; max/ts preview=${stepsBreakdown.previewMaxPerTimestampSum})",
-                transformedSummary = "Hourly=${stepsBreakdown.hourlySumAfterWorkoutAdjust} (${stepsBreakdown.hourlyBucketCount}h) + Workout=${stepsBreakdown.workoutTotalStepsSum} => ${stepsBreakdown.combinedHourlyPlusWorkoutSteps}",
+                transformedSummary = "Dedup=${stepsBreakdown.hourlySumAfterWorkoutAdjust} (${stepsBreakdown.hourlyBucketCount} min recs) + Workout=${stepsBreakdown.workoutTotalStepsSum} => ${stepsBreakdown.combinedHourlyPlusWorkoutSteps}",
                 hcReadbackSummary = hcSteps?.let {
                     if (!it.permissionGranted) "No READ_STEPS permission"
                     else "Raw sum=${it.rawSumValue?.roundToLong() ?: 0} (${it.recordCount} recs, ${it.byOrigin.size} origins)"
@@ -484,7 +490,7 @@ class DiagnosticInspector(
             weightSummary = weightSummary,
             extraMiKeysRaw = extraRaw,
             rawRowsByMetric = mapOf(
-                "steps" to rawSteps.map { DiagnosticAnalyzer.toRawCloudRow(it) }.take(200),
+                "steps" to rawSteps.map { DiagnosticAnalyzer.toRawCloudRow(it) }.take(600),
                 "active_calories" to rawCalories.map { DiagnosticAnalyzer.toRawCloudRow(it) }.take(100),
                 "heart_rate" to rawHr.map { DiagnosticAnalyzer.toRawCloudRow(it) }.take(100),
                 "resting_heart_rate" to rawRhr.map { DiagnosticAnalyzer.toRawCloudRow(it) }.take(30),

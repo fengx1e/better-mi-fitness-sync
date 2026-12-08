@@ -135,60 +135,149 @@ object MiFitnessParsers {
             }
         }
 
+    /** 30-minute fusion window matching Xiaomi Mi Fitness daily step bar granularity. */
+    const val MULTI_SOURCE_WINDOW_SEC = 1800L
+
+    private data class ParsedStepRow(
+        val minuteStart: Long,
+        val sid: String,
+        val steps: Int,
+        val distanceM: Double,
+        val tzIn15Min: Int?,
+    )
+
+    private fun isPhoneGeneratedSid(sid: String): Boolean =
+        sid.startsWith("hlth.gen_", ignoreCase = true)
+
     /**
-     * Mi records per-minute step deltas; bucket into hourly samples to match Mi Fitness UI.
+     * Deduplicates overlapping multi-device (`sid`) Mi Cloud step rows.
+     *
+     * Real Xiaomi CN Cloud `steps` responses contain simultaneous minute-level rows from
+     * both the wearable (`sid=<numeric did>`, e.g. Watch S4) and the phone pedometer
+     * (`sid=hlth.gen_*`). Within each 30-minute window:
+     * 1. Deduplicate identical `(sid, minuteStart)` keeping the largest step count.
+     * 2. When multiple `sid`s appear in the same 30-minute window, pick the source with
+     *    the higher 30-minute step total (ties prefer the wearable non-`hlth.gen_*` source),
+     *    matching Xiaomi Mi Fitness App's multi-device fusion totals.
+     * 3. Keep non-overlapping minutes from another `sid` only when the winning `sid` had
+     *    no record in that 30-minute window.
      */
-    fun parseHourlySteps(entries: List<RawFitnessEntry>): List<StepsRecord> {
-        val byHour = HashMap<Long, Int>()
-        val tzByHour = HashMap<Long, Int>()
+    private fun deduplicateStepRows(entries: List<RawFitnessEntry>): List<ParsedStepRow> {
+        // Step 1: Parse and dedupe exact (sid, minuteStart) duplicates
+        val bySidMinute = LinkedHashMap<Pair<String, Long>, ParsedStepRow>(entries.size)
         for (entry in entries) {
             try {
                 val o = json.parseToJsonElement(entry.value).jsonObject
                 val t = o["time"]?.jsonPrimitive?.long ?: continue
                 val steps = o["steps"]?.jsonPrimitive?.int ?: continue
-                val hourStart = (t / 3600L) * 3600L
-                byHour[hourStart] = (byHour[hourStart] ?: 0) + steps
-                if (hourStart !in tzByHour) {
-                    o.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
+                if (steps <= 0) continue
+                val dist = o.doubleField("distance")?.coerceAtLeast(0.0) ?: 0.0
+                val tz = o.miTimezoneOrNull()
+                val minuteStart = (t / 60L) * 60L
+                val sid = entry.sid?.takeIf { it.isNotBlank() } ?: "<default>"
+                val key = sid to minuteStart
+                val existing = bySidMinute[key]
+                if (existing == null || steps > existing.steps) {
+                    bySidMinute[key] = ParsedStepRow(
+                        minuteStart = minuteStart,
+                        sid = sid,
+                        steps = steps,
+                        distanceM = maxOf(dist, existing?.distanceM ?: 0.0),
+                        tzIn15Min = tz ?: existing?.tzIn15Min,
+                    )
                 }
             } catch (_: Exception) {
                 /* skip bad entry */
             }
         }
+        if (bySidMinute.isEmpty()) return emptyList()
+
+        // Step 2: Resolve multi-sid overlap per 30-minute window
+        val byWindow = bySidMinute.values.groupBy { (it.minuteStart / MULTI_SOURCE_WINDOW_SEC) * MULTI_SOURCE_WINDOW_SEC }
+        val resolved = ArrayList<ParsedStepRow>(bySidMinute.size)
+        for ((_, windowRows) in byWindow.entries.sortedBy { it.key }) {
+            val bySid = windowRows.groupBy { it.sid }
+            if (bySid.size <= 1) {
+                resolved += windowRows
+            } else {
+                val winnerSid = bySid.entries
+                    .maxWithOrNull(
+                        compareBy<Map.Entry<String, List<ParsedStepRow>>> { (_, rows) -> rows.sumOf { it.steps } }
+                            .thenBy { (sid, _) -> if (!isPhoneGeneratedSid(sid)) 1 else 0 },
+                    )
+                    ?.key
+                if (winnerSid != null) {
+                    resolved += bySid[winnerSid].orEmpty()
+                }
+            }
+        }
+        return resolved.sortedBy { it.minuteStart }
+    }
+
+    /**
+     * Minute-level deduplicated step records (`durationSec = 60`).
+     * Preserving actual active minute intervals allows Health Connect's official
+     * `StepsRecord.COUNT_TOTAL` aggregator to deduplicate accurately against Android's
+     * built-in phone step sensor instead of inflating across 1-hour coarse buckets.
+     */
+    fun parseMinuteSteps(entries: List<RawFitnessEntry>): List<StepsRecord> =
+        deduplicateStepRows(entries).map { row ->
+            StepsRecord(
+                date = row.minuteStart.toString(),
+                steps = row.steps,
+                distance = row.distanceM,
+                tzIn15Min = row.tzIn15Min,
+                durationSec = 60L,
+            )
+        }
+
+    /**
+     * Mi records per-minute step deltas; deduplicate across devices (`sid`) and bucket
+     * into hourly samples.
+     */
+    fun parseHourlySteps(entries: List<RawFitnessEntry>): List<StepsRecord> {
+        val deduped = deduplicateStepRows(entries)
+        val byHour = HashMap<Long, Int>()
+        val tzByHour = HashMap<Long, Int>()
+        for (row in deduped) {
+            val hourStart = (row.minuteStart / 3600L) * 3600L
+            byHour[hourStart] = (byHour[hourStart] ?: 0) + row.steps
+            if (hourStart !in tzByHour && row.tzIn15Min != null) {
+                tzByHour[hourStart] = row.tzIn15Min
+            }
+        }
         return byHour.entries
             .filter { it.value > 0 }
+            .sortedBy { it.key }
             .map { (hour, steps) ->
                 StepsRecord(
                     date = hour.toString(),
                     steps = steps,
                     tzIn15Min = tzByHour[hour],
+                    durationSec = 3600L,
                 )
             }
     }
 
     /**
-     * Distance often rides on the same per-minute `steps` stream (`distance` field, meters).
-     * Bucket into hourly intervals for Health writes.
+     * Distance rides on the per-minute `steps` stream (`distance` field, meters).
+     * Deduplicated with the same multi-device (`sid`) window fusion before hourly bucketing.
      */
     fun parseHourlyDistanceFromSteps(entries: List<RawFitnessEntry>): List<DistanceSample> {
+        val deduped = deduplicateStepRows(entries)
         val byHour = HashMap<Long, Double>()
         val tzByHour = HashMap<Long, Int>()
-        for (entry in entries) {
-            try {
-                val o = json.parseToJsonElement(entry.value).jsonObject
-                val t = o["time"]?.jsonPrimitive?.long ?: continue
-                val meters = o.doubleField("distance") ?: continue
-                if (meters <= 0) continue
-                val hourStart = (t / 3600L) * 3600L
-                byHour[hourStart] = (byHour[hourStart] ?: 0.0) + meters
-                if (hourStart !in tzByHour) {
-                    o.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
-                }
-            } catch (_: Exception) {
+        for (row in deduped) {
+            if (row.distanceM <= 0.0) continue
+            val hourStart = (row.minuteStart / 3600L) * 3600L
+            byHour[hourStart] = (byHour[hourStart] ?: 0.0) + row.distanceM
+            if (hourStart !in tzByHour && row.tzIn15Min != null) {
+                tzByHour[hourStart] = row.tzIn15Min
             }
         }
         return byHour.entries
             .filter { it.value > 0 }
+            .sortedBy { it.key }
             .map { (hour, meters) ->
                 DistanceSample(
                     startTime = hour,
@@ -199,26 +288,68 @@ object MiFitnessParsers {
             }
     }
 
-    /** Active energy from the dedicated `calories` key (kcal). */
+    private data class ParsedCalorieRow(
+        val minuteStart: Long,
+        val sid: String,
+        val kcal: Double,
+        val tzIn15Min: Int?,
+    )
+
+    /**
+     * Active energy from the dedicated `calories` key (kcal).
+     * Deduplicates overlapping multi-device (`sid`) records per 30-minute window.
+     */
     fun parseHourlyActiveCalories(entries: List<RawFitnessEntry>): List<ActiveCaloriesSample> {
-        val byHour = HashMap<Long, Double>()
-        val tzByHour = HashMap<Long, Int>()
+        val bySidMinute = LinkedHashMap<Pair<String, Long>, ParsedCalorieRow>(entries.size)
         for (entry in entries) {
             try {
                 val o = json.parseToJsonElement(entry.value).jsonObject
                 val t = o["time"]?.jsonPrimitive?.long ?: entry.time
                 val kcal = o.doubleField("calories") ?: continue
                 if (kcal <= 0) continue
-                val hourStart = (t / 3600L) * 3600L
-                byHour[hourStart] = (byHour[hourStart] ?: 0.0) + kcal
-                if (hourStart !in tzByHour) {
-                    o.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
+                val minuteStart = (t / 60L) * 60L
+                val sid = entry.sid?.takeIf { it.isNotBlank() } ?: "<default>"
+                val key = sid to minuteStart
+                val existing = bySidMinute[key]
+                if (existing == null || kcal > existing.kcal) {
+                    bySidMinute[key] = ParsedCalorieRow(
+                        minuteStart = minuteStart,
+                        sid = sid,
+                        kcal = kcal,
+                        tzIn15Min = o.miTimezoneOrNull() ?: existing?.tzIn15Min,
+                    )
                 }
             } catch (_: Exception) {
             }
         }
+        val byWindow = bySidMinute.values.groupBy { (it.minuteStart / MULTI_SOURCE_WINDOW_SEC) * MULTI_SOURCE_WINDOW_SEC }
+        val resolved = ArrayList<ParsedCalorieRow>(bySidMinute.size)
+        for ((_, windowRows) in byWindow.entries.sortedBy { it.key }) {
+            val bySid = windowRows.groupBy { it.sid }
+            if (bySid.size <= 1) {
+                resolved += windowRows
+            } else {
+                // Prefer wearable (non-hlth.gen_*) calories when present in window, else highest kcal
+                val wearable = bySid.entries.filterNot { isPhoneGeneratedSid(it.key) }
+                val winner = (wearable.ifEmpty { bySid.entries.toList() })
+                    .maxByOrNull { (_, rows) -> rows.sumOf { it.kcal } }
+                if (winner != null) {
+                    resolved += winner.value
+                }
+            }
+        }
+        val byHour = HashMap<Long, Double>()
+        val tzByHour = HashMap<Long, Int>()
+        for (row in resolved) {
+            val hourStart = (row.minuteStart / 3600L) * 3600L
+            byHour[hourStart] = (byHour[hourStart] ?: 0.0) + row.kcal
+            if (hourStart !in tzByHour && row.tzIn15Min != null) {
+                tzByHour[hourStart] = row.tzIn15Min
+            }
+        }
         return byHour.entries
             .filter { it.value > 0 }
+            .sortedBy { it.key }
             .map { (hour, kcal) ->
                 ActiveCaloriesSample(
                     startTime = hour,

@@ -470,11 +470,11 @@ class HealthRepository(
     }
 
     suspend fun syncSteps(from: String, to: String) {
-        runMetric("steps") {
-            val records = MiFitnessParsers.parseHourlySteps(
+        runMetric("steps", "steps") {
+            val records = MiFitnessParsers.parseMinuteSteps(
                 fetchAllByTime("steps", from, to).map { it.toRaw() },
             )
-            if (records.isNotEmpty()) healthWriter.writeSteps(records)
+            if (records.isNotEmpty() && !currentDryRun) healthWriter.writeSteps(records)
             records.size
         }
     }
@@ -489,8 +489,10 @@ class HealthRepository(
             val nowSec = HealthTimePolicy.nowEpochSeconds()
             val breakdown = DiagnosticAnalyzer.analyzeStepsPipeline(raw, workouts, nowSec)
             stateMutex.withLock { currentStepsBreakdown = breakdown }
-            val records = MiFitnessParsers.parseHourlySteps(raw)
-            // Hourly stream already contains workout-period steps; subtract the overlap
+            // Minute-level deduplicated steps (30-min multi-sid fusion, preserving active
+            // 1-minute intervals so Health Connect deduplicates accurately with phone sensors).
+            val records = MiFitnessParsers.parseMinuteSteps(raw)
+            // Minute stream already contains workout-period steps; subtract the overlap
             // so Health totals don't double-count the per-workout step records (issue #51).
             val adjusted = HealthDataNormalizer.subtractWorkoutSteps(records, workouts)
             val planned = DiagnosticAnalyzer.buildPlannedStepRecords(
@@ -507,8 +509,8 @@ class HealthRepository(
                     "sids" to breakdown.bySource.joinToString(",") { "${it.sid}:${it.totalSteps}" },
                     "crossSidOverlaps" to breakdown.crossSidOverlapTimestampCount,
                     "sameSidDups" to breakdown.sameSidDuplicateTimestampCount,
-                    "hourlyBeforeWorkout" to breakdown.hourlySumBeforeWorkoutAdjust,
-                    "hourlyAfterWorkout" to breakdown.hourlySumAfterWorkoutAdjust,
+                    "dedupBeforeWorkout" to breakdown.hourlySumBeforeWorkoutAdjust,
+                    "dedupAfterWorkout" to breakdown.hourlySumAfterWorkoutAdjust,
                     "workoutSteps" to breakdown.workoutTotalStepsSum,
                     "plannedHcRecords" to planned.size,
                 ),
@@ -519,7 +521,7 @@ class HealthRepository(
                 rawCount = raw.size,
                 parsedCount = records.size,
                 normalizedCount = planned.size,
-                summaryValue = "raw=${breakdown.rawSumSteps}, hourly=${breakdown.hourlySumAfterWorkoutAdjust}, workout=${breakdown.workoutTotalStepsSum}",
+                summaryValue = "raw=${breakdown.rawSumSteps}, dedup=${breakdown.hourlySumAfterWorkoutAdjust} (${planned.size} min), workout=${breakdown.workoutTotalStepsSum}",
                 plannedRecords = planned,
             )
             adjusted.size
@@ -897,23 +899,52 @@ class HealthRepository(
         syncProgress.value = SyncProgress()
     }
 
+    /**
+     * Fetches paginated fitness data by time range.
+     *
+     * Xiaomi CN Cloud's `get_fitness_data_by_time` truncates `start_time` at UTC day
+     * boundaries, which drops local `00:00..07:59` (UTC+8) rows on single-day queries.
+     * We pad `start_time` backward by 24 hours and filter returned rows strictly to
+     * `[fromSec, toSec]` locally.
+     */
     private suspend fun fetchAllByTime(
         key: String,
         from: String,
         to: String,
         maxPages: Int = 60,
     ): List<HeartRateEntry> {
+        val fromSec = parseEpochSecOrNull(from)
+        val toSec = parseEpochSecOrNull(to)
+        val paddedFrom = if (fromSec != null && fromSec > 86_400L) {
+            kotlin.time.Instant.fromEpochSeconds(fromSec - 86_400L).toString()
+        } else {
+            from
+        }
         val all = mutableListOf<HeartRateEntry>()
         var next: String? = null
         var pages = 0
         while (pages < maxPages) {
-            val res = api.getDataByTime(key, from, to, next).result ?: break
+            val res = api.getDataByTime(key, paddedFrom, to, next).result ?: break
             all += res.dataList
             pages++
+            val oldestInPage = res.dataList.minOfOrNull { it.time }
+            if (fromSec != null && oldestInPage != null && oldestInPage > 0L && oldestInPage < fromSec - 3600L) {
+                break
+            }
             if (!res.hasMore || res.nextKey.isNullOrEmpty()) break
             next = res.nextKey
         }
-        return all
+        if (fromSec == null || toSec == null || toSec <= fromSec) return all
+        return all.filter { entry ->
+            val t = entry.time
+            t == 0L || (t >= fromSec && t <= toSec)
+        }
+    }
+
+    private fun parseEpochSecOrNull(dateStr: String): Long? = try {
+        kotlin.time.Instant.parse(dateStr).epochSeconds
+    } catch (_: Exception) {
+        dateStr.toLongOrNull()
     }
 
     private suspend fun fetchAllMedicalByTime(

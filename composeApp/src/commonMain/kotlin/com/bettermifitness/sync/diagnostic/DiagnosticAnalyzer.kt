@@ -131,28 +131,40 @@ object DiagnosticAnalyzer {
             }
         }
 
-        // Run CURRENT production parser & workout subtraction (without altering them!)
-        val parsedHourly = MiFitnessParsers.parseHourlySteps(rawEntries)
-        val adjustedHourly = HealthDataNormalizer.subtractWorkoutSteps(parsedHourly, workouts)
-        val normalizedHourly = HealthDataNormalizer.normalizeSteps(adjustedHourly, nowEpochSec)
+        // Run production multi-sid deduplicated minute parser & workout subtraction
+        val parsedMinute = MiFitnessParsers.parseMinuteSteps(rawEntries)
+        val adjustedMinute = HealthDataNormalizer.subtractWorkoutSteps(parsedMinute, workouts)
+        val normalizedMinute = HealthDataNormalizer.normalizeSteps(adjustedMinute, nowEpochSec)
 
-        val parsedByHour = parsedHourly.associateBy { it.date.toLongOrNull() ?: 0L }
-        val normalizedByHour = normalizedHourly.associateBy { it.date.toLongOrNull() ?: 0L }
+        // Group minute steps into hourly summaries for readable hourly bucket diagnostics
+        val parsedByHour = parsedMinute
+            .groupBy { ((it.date.toLongOrNull() ?: 0L) / 3600L) * 3600L }
+            .mapValues { (_, list) -> list.sumOf { it.steps } }
+        val normalizedByHour = normalizedMinute
+            .groupBy { ((it.date.toLongOrNull() ?: 0L) / 3600L) * 3600L }
+            .mapValues { (_, list) ->
+                Triple(
+                    list.sumOf { it.steps },
+                    list.any { it.workoutAdjusted },
+                    list.firstNotNullOfOrNull { it.tzIn15Min },
+                )
+            }
         val rowsByHour = validStepRows.groupBy { (it.innerTime!! / 3600L) * 3600L }
 
         val allHours = (parsedByHour.keys + normalizedByHour.keys + rowsByHour.keys).sorted()
         val bucketTraces = allHours.mapNotNull { hourStart ->
             if (hourStart <= 0L) return@mapNotNull null
             val rowsInHour = rowsByHour[hourStart].orEmpty()
-            val parsedRec = parsedByHour[hourStart]
-            val normRec = normalizedByHour[hourStart]
+            val parsedSum = parsedByHour[hourStart] ?: 0
+            val normInfo = normalizedByHour[hourStart]
             val dedupMaxInHour = rowsInHour
                 .groupBy { it.innerTime!! }
                 .values
                 .sumOf { g -> g.maxOfOrNull { it.parsedSteps ?: 0 } ?: 0 }
-            val finalSteps = normRec?.steps ?: 0
-            val workoutAdj = normRec?.workoutAdjusted ?: false
+            val finalSteps = normInfo?.first ?: 0
+            val workoutAdj = normInfo?.second ?: false
             val version = HealthRecordIds.counterVersion(finalSteps.toLong(), hourStart) +
+                HealthRecordIds.DEDUP_V2_VERSION_BUMP +
                 if (workoutAdj) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L
             HourlyStepBucketTrace(
                 hourStartSec = hourStart,
@@ -162,19 +174,19 @@ object DiagnosticAnalyzer {
                 distinctSids = rowsInHour.map { it.sid ?: "<no-sid>" }.distinct(),
                 rawSumSteps = rowsInHour.sumOf { it.parsedSteps ?: 0 },
                 dedupMaxPerMinuteSteps = dedupMaxInHour,
-                currentParserSteps = parsedRec?.steps ?: 0,
+                currentParserSteps = parsedSum,
                 afterWorkoutAdjustSteps = finalSteps,
                 workoutAdjusted = workoutAdj,
-                tzIn15Min = normRec?.tzIn15Min ?: parsedRec?.tzIn15Min,
-                clientRecordId = HealthRecordIds.steps(hourStart),
+                tzIn15Min = normInfo?.third,
+                clientRecordId = "mifit-steps-min-group-$hourStart",
                 clientRecordVersion = version,
             )
         }
 
         val normalizedWorkouts = HealthDataNormalizer.normalizeWorkouts(workouts, nowEpochSec)
         val workoutStepsSum = normalizedWorkouts.sumOf { it.totalSteps ?: 0 }
-        val hourlyBeforeSum = parsedHourly.sumOf { it.steps }
-        val hourlyAfterSum = normalizedHourly.sumOf { it.steps }
+        val dedupBeforeSum = parsedMinute.sumOf { it.steps }
+        val dedupAfterSum = normalizedMinute.sumOf { it.steps }
 
         return StepsPipelineBreakdown(
             rawRowCount = rawEntries.size,
@@ -186,12 +198,12 @@ object DiagnosticAnalyzer {
             sameSidDuplicateTimestampCount = sameSidDupCount,
             previewMaxPerTimestampSum = previewMaxPerTimestamp,
             previewDedupSameSidSum = previewDedupSameSid,
-            hourlyBucketCount = normalizedHourly.size,
-            hourlySumBeforeWorkoutAdjust = hourlyBeforeSum,
-            hourlySumAfterWorkoutAdjust = hourlyAfterSum,
+            hourlyBucketCount = normalizedMinute.size,
+            hourlySumBeforeWorkoutAdjust = dedupBeforeSum,
+            hourlySumAfterWorkoutAdjust = dedupAfterSum,
             workoutRecordCount = normalizedWorkouts.size,
             workoutTotalStepsSum = workoutStepsSum,
-            combinedHourlyPlusWorkoutSteps = hourlyAfterSum + workoutStepsSum,
+            combinedHourlyPlusWorkoutSteps = dedupAfterSum + workoutStepsSum,
             bySource = sourceStats,
             hourlyBuckets = bucketTraces,
             overlapSamples = overlaps.take(100),
@@ -207,14 +219,18 @@ object DiagnosticAnalyzer {
         val clean = HealthDataNormalizer.normalizeSteps(records, nowEpochSec)
         return clean.mapNotNull { record ->
             val ts = record.date.toLong()
-            val endSec = minOf(ts + 3599L, nowEpochSec)
+            val isMinute = record.durationSec <= 60L
+            val spanSec = if (isMinute) record.durationSec else 3599L
+            val endSec = minOf(ts + spanSec, nowEpochSec)
             if (endSec <= ts) return@mapNotNull null
+            val recordId = if (isMinute) HealthRecordIds.stepsMinute(ts) else HealthRecordIds.steps(ts)
             val version = HealthRecordIds.counterVersion(record.steps.toLong(), ts) +
+                (if (isMinute) HealthRecordIds.DEDUP_V2_VERSION_BUMP else 0L) +
                 if (record.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L
             PlannedHcRecord(
                 metricKey = "steps",
-                recordType = "StepsRecord",
-                clientRecordId = HealthRecordIds.steps(ts),
+                recordType = if (isMinute) "StepsRecord (1m)" else "StepsRecord (1h)",
+                clientRecordId = recordId,
                 clientRecordVersion = version,
                 startEpochSec = ts,
                 endEpochSec = endSec,

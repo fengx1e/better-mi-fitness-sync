@@ -183,17 +183,18 @@ actual class HealthWriter : HealthStore {
 
         val hkSamples = clean.map { record ->
             val timestamp = record.date.toLong()
+            val isMinute = record.durationSec <= 60L
+            val spanSec = if (isMinute) record.durationSec else 3599L
             val start = NSDate.dateWithTimeIntervalSince1970(timestamp.toDouble())
-            val end = NSDate.dateWithTimeIntervalSince1970((timestamp + 3600 - 1).toDouble())
-            // Same syncIdentifier + version on re-sync → HealthKit replaces, no double-count.
-            // Workout-adjusted buckets carry a bump so the (lower) corrected value still
-            // overwrites previously synced inflated history (issue #51).
+            val end = NSDate.dateWithTimeIntervalSince1970((timestamp + spanSec).toDouble())
+            val syncId = if (isMinute) HealthRecordIds.stepsMinute(timestamp) else HealthRecordIds.steps(timestamp)
             val metadata = mapOf<Any?, Any?>(
-                HKMetadataKeySyncIdentifier to HealthRecordIds.steps(timestamp),
+                HKMetadataKeySyncIdentifier to syncId,
                 HKMetadataKeySyncVersion to HealthRecordIds.counterVersion(
                     record.steps.toLong(),
                     timestamp,
-                ) + if (record.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                ) + (if (isMinute) HealthRecordIds.DEDUP_V2_VERSION_BUMP else 0L) +
+                    if (record.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
             )
             HKQuantitySample.quantitySampleWithType(
                 quantityType = stepsType,

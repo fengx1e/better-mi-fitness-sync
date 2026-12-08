@@ -24,6 +24,12 @@ object HealthRecordIds {
      */
     const val WORKOUT_ADJUSTMENT_VERSION_BUMP = 1_000_000_000_000L
 
+    /**
+     * Schema/algorithm epoch bump for multi-device (`sid`) deduplicated distance and
+     * active-calorie records so lower corrected values overwrite inflated legacy rows.
+     */
+    const val DEDUP_V2_VERSION_BUMP = 10_000_000_000_000L
+
     fun heartRateWindow(windowStartEpochSec: Long): String =
         "mifit-hr-$windowStartEpochSec"
 
@@ -44,6 +50,10 @@ object HealthRecordIds {
 
     fun steps(hourStartSec: Long): String =
         "mifit-steps-$hourStartSec"
+
+    /** Minute-level deduplicated step record ID (avoids 1-hour overlap inflation in Health Connect). */
+    fun stepsMinute(minuteStartSec: Long): String =
+        "mifit-steps-min-$minuteStartSec"
 
     fun distance(startSec: Long): String =
         "mifit-dist-$startSec"

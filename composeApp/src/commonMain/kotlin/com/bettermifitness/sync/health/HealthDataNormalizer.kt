@@ -95,6 +95,7 @@ object HealthDataNormalizer {
                 calories = r.calories,
                 tzIn15Min = r.tzIn15Min,
                 workoutAdjusted = r.workoutAdjusted,
+                durationSec = r.durationSec.coerceIn(1L, HOUR_SEC),
             )
         }
             .sortedBy { it.date.toLong() }
@@ -117,21 +118,28 @@ object HealthDataNormalizer {
         workouts: List<WorkoutSession>,
     ): List<StepsRecord> {
         if (records.isEmpty() || workouts.isEmpty()) return records
+        val starts = LongArray(records.size) { i ->
+            records[i].date.toLongOrNull()?.let { toEpochSeconds(it) } ?: 0L
+        }
         val buckets = OverlapBuckets(
-            starts = LongArray(records.size) { i ->
-                records[i].date.toLongOrNull()?.let { toEpochSeconds(it) } ?: 0L
-            },
+            starts = starts,
+            ends = LongArray(records.size) { i -> starts[i] + records[i].durationSec.coerceIn(1L, HOUR_SEC) },
             values = DoubleArray(records.size) { i -> records[i].steps.toDouble() },
         )
         allocateWorkoutOverlap(buckets, workouts) { it.totalSteps?.toDouble() }
-        return records.mapIndexed { i, r ->
+        return records.mapIndexedNotNull { i, r ->
             if (!buckets.adjusted[i]) {
                 r
             } else {
-                r.copy(
-                    steps = buckets.values[i].roundToInt().coerceAtLeast(MIN_ADJUSTED_STEPS),
-                    workoutAdjusted = true,
-                )
+                val rounded = buckets.values[i].roundToInt()
+                if (r.durationSec <= 60L && rounded <= 0) {
+                    null
+                } else {
+                    r.copy(
+                        steps = rounded.coerceAtLeast(MIN_ADJUSTED_STEPS),
+                        workoutAdjusted = true,
+                    )
+                }
             }
         }
     }
