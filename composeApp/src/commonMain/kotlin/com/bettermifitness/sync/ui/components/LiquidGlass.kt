@@ -1,19 +1,27 @@
 package com.bettermifitness.sync.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +30,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,10 +47,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.ui.icons.AppIcon
+import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.DrawableResource
 
 /**
@@ -283,8 +301,11 @@ fun LiquidGlassDock(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (items.isEmpty()) return
     val dark = isSystemInDarkTheme()
-    val dockShape = RoundedCornerShape(32.dp)
+    val density = LocalDensity.current
+    val dockShape = RoundedCornerShape(999.dp)
+    val lensShape = RoundedCornerShape(999.dp)
     val dockFill = if (dark) {
         Brush.verticalGradient(
             colors = listOf(
@@ -296,68 +317,235 @@ fun LiquidGlassDock(
         Brush.verticalGradient(
             colors = listOf(
                 Color.White.copy(alpha = 0.90f),
-                Color(0xFFF1F5F9).copy(alpha = 0.82f),
+                Color(0xFFF3F6FB).copy(alpha = 0.84f),
             ),
         )
     }
     val dockBorder = if (dark) {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f)))
+        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f)))
     } else {
         Brush.linearGradient(listOf(Color.White.copy(alpha = 0.98f), Color(0xFF94A3B8).copy(alpha = 0.28f)))
     }
+    val selectedIndex = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+    var isDragging by remember { mutableStateOf(false) }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
                 .shadow(
-                    elevation = if (dark) 12.dp else 18.dp,
+                    elevation = if (dark) 12.dp else 16.dp,
                     shape = dockShape,
-                    ambientColor = Color(0xFF0F172A).copy(alpha = if (dark) 0.45f else 0.16f),
-                    spotColor = Color(0xFF0F172A).copy(alpha = if (dark) 0.50f else 0.18f),
+                    ambientColor = Color(0xFF0F172A).copy(alpha = if (dark) 0.45f else 0.14f),
+                    spotColor = Color(0xFF0F172A).copy(alpha = if (dark) 0.50f else 0.16f),
                 )
                 .clip(dockShape)
                 .background(dockFill)
                 .border(1.dp, dockBorder, dockShape)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(5.dp),
         ) {
-            items.forEach { item ->
-                val isSelected = item.id == selectedId
-                val pillShape = RoundedCornerShape(24.dp)
-                val activeBg = if (dark) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                } else {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                }
-                val activeTint = MaterialTheme.colorScheme.primary
-                val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
+            val slotWidth = maxWidth / items.size
+            val slotWidthPx = with(density) { slotWidth.toPx() }
+            val maxLensPx = (slotWidthPx * (items.size - 1)).coerceAtLeast(0f)
 
-                Row(
+            val animatedOffsetDp by animateDpAsState(
+                targetValue = slotWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "glass_dock_lens",
+            )
+            val lensOffsetPx = if (isDragging) {
+                dragOffsetPx.coerceIn(0f, maxLensPx)
+            } else {
+                with(density) { animatedOffsetDp.toPx() }
+            }
+            val hoveredIndex = if (isDragging && slotWidthPx > 0f) {
+                ((lensOffsetPx + slotWidthPx / 2f) / slotWidthPx).toInt().coerceIn(0, items.lastIndex)
+            } else {
+                selectedIndex
+            }
+
+            val lensFill = if (dark) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDragging) 0.34f else 0.25f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDragging) 0.22f else 0.14f),
+                    ),
+                )
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDragging) 0.22f else 0.16f),
+                        Color.White.copy(alpha = 0.72f),
+                    ),
+                )
+            }
+            val lensBorder = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (dark) 0.36f else 0.96f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.28f else 0.22f),
+                ),
+            )
+
+            // Sliding Liquid Glass Lens (inspired by gangji glass.css / glass.js)
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(lensOffsetPx.roundToInt(), 0) }
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .clip(lensShape)
+                    .background(lensFill)
+                    .border(1.dp, lensBorder, lensShape),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(items, selectedIndex, slotWidthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { start ->
+                                isDragging = true
+                                dragOffsetPx = (start.x - slotWidthPx / 2f).coerceIn(0f, maxLensPx)
+                            },
+                            onDragEnd = {
+                                val target = ((dragOffsetPx + slotWidthPx / 2f) / slotWidthPx)
+                                    .toInt()
+                                    .coerceIn(0, items.lastIndex)
+                                isDragging = false
+                                onSelect(items[target].id)
+                            },
+                            onDragCancel = { isDragging = false },
+                            onHorizontalDrag = { _, dragAmount ->
+                                dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(0f, maxLensPx)
+                            },
+                        )
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEachIndexed { idx, item ->
+                    val isActive = idx == hoveredIndex
+                    val tint = if (isActive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(lensShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(item.id) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        AppIcon(
+                            icon = item.icon,
+                            contentDescription = item.label,
+                            tint = tint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = tint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-width frosted segmented selector with a sliding Liquid Glass lens (matching gangji `.glass-track`).
+ */
+@Composable
+fun <T> LiquidGlassSegmentedTrack(
+    options: List<T>,
+    selected: T,
+    labelFor: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (options.isEmpty()) return
+    val dark = isSystemInDarkTheme()
+    val trackShape = RoundedCornerShape(999.dp)
+    val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
+    val trackBg = if (dark) Color(0xFF0F172A).copy(alpha = 0.55f) else Color(0xFFE2E8F0).copy(alpha = 0.55f)
+    val lensBg = if (dark) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    } else {
+        Color.White.copy(alpha = 0.94f)
+    }
+    val lensBorder = if (dark) {
+        Color.White.copy(alpha = 0.24f)
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(trackShape)
+            .background(trackBg)
+            .padding(3.dp),
+    ) {
+        val slotWidth = maxWidth / options.size
+        val lensOffset by animateDpAsState(
+            targetValue = slotWidth * selectedIndex,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "glass_seg_lens",
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = lensOffset)
+                .width(slotWidth)
+                .fillMaxHeight()
+                .shadow(elevation = if (dark) 2.dp else 4.dp, shape = trackShape)
+                .clip(trackShape)
+                .background(lensBg)
+                .border(1.dp, lensBorder, trackShape),
+        )
+        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            options.forEachIndexed { idx, opt ->
+                val active = idx == selectedIndex
+                Box(
                     modifier = Modifier
-                        .clip(pillShape)
-                        .background(if (isSelected) activeBg else Color.Transparent)
-                        .clickable { onSelect(item.id) }
-                        .padding(horizontal = if (isSelected) 20.dp else 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(trackShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(opt) },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    AppIcon(
-                        icon = item.icon,
-                        contentDescription = item.label,
-                        tint = if (isSelected) activeTint else inactiveTint,
-                        modifier = Modifier.size(20.dp),
-                    )
                     Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) activeTint else inactiveTint,
+                        text = labelFor(opt),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
                 }
             }

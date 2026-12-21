@@ -27,9 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +54,7 @@ import com.bettermifitness.sync.ui.components.GlassMetricBadge
 import com.bettermifitness.sync.ui.components.HealthPalette
 import com.bettermifitness.sync.ui.components.LiquidGlassBackdrop
 import com.bettermifitness.sync.ui.components.LiquidGlassCard
+import com.bettermifitness.sync.ui.components.LiquidGlassSegmentedTrack
 import com.bettermifitness.sync.ui.components.StatusBanner
 import com.bettermifitness.sync.ui.components.StatusTone
 import com.bettermifitness.sync.ui.icons.AppIcon
@@ -325,34 +323,19 @@ private fun WhatToSyncCard(
 private fun HowFarBackCard(rangeDays: Int, onRangeSelected: (Int) -> Unit) {
     val options = listOf(1, 7, 14, 30)
     SettingsGroup(title = L10n.string(L10n.settingsSectionSyncRange)) {
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-        ) {
-            options.forEachIndexed { index, days ->
-                val label = if (days == 1) {
+        LiquidGlassSegmentedTrack(
+            options = options,
+            selected = rangeDays,
+            labelFor = { days ->
+                if (days == 1) {
                     L10n.string(L10n.settingsRange1Day)
                 } else {
                     L10n.stringFmt(L10n.settingsRangeNDays, days)
                 }
-                SegmentedButton(
-                    selected = rangeDays == days,
-                    onClick = { onRangeSelected(days) },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = options.size,
-                    ),
-                    label = {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                        )
-                    },
-                )
-            }
-        }
+            },
+            onSelect = onRangeSelected,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+        )
     }
 }
 
