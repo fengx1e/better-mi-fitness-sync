@@ -2,7 +2,6 @@ package com.bettermifitness.sync.ui.dashboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +61,7 @@ fun HealthDashboardScreen(
     bottomPadding: PaddingValues = PaddingValues(bottom = 104.dp),
     onOpenSiteHub: () -> Unit,
     onOpenDetailedCompare: () -> Unit,
+    onOpenDetail: (section: String, itemId: String?) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.uiState.collectAsState()
 
@@ -87,10 +87,8 @@ fun HealthDashboardScreen(
 
         DateSelectorBar(
             selectedDate = state.selectedDate,
-            availableDates = state.availableDates,
             onPrev = { viewModel.shiftDate(-1) },
             onNext = { viewModel.shiftDate(1) },
-            onSelect = viewModel::selectDate,
         )
 
         if (!state.bannerMessage.isNullOrBlank()) {
@@ -128,33 +126,43 @@ fun HealthDashboardScreen(
             ActivityHeroGlassCard(
                 day = day,
                 avgSteps7d = state.avgSteps7d,
+                onClick = { onOpenDetail(HealthDetailSection.ACTIVITY, null) },
             )
 
             SleepGlassCard(
                 day = day,
                 avgSleepMin7d = state.avgSleepMin7d,
+                onClick = { onOpenDetail(HealthDetailSection.SLEEP, null) },
             )
 
-            GlassSectionTitle(title = "体征与恢复", subtitle = "小米手表 · UTC+8")
+            GlassSectionTitle(title = "体征与恢复", subtitle = "小米手表")
 
-            HeartRateHeroGlassCard(day = day)
+            HeartRateHeroGlassCard(
+                day = day,
+                onClick = { onOpenDetail(HealthDetailSection.VITALS, null) },
+            )
 
             VitalSignsGrid(
                 day = day,
                 avgRhr7d = state.avgRhr7d,
+                onOpenVitals = { onOpenDetail(HealthDetailSection.VITALS, null) },
+                onOpenBody = { onOpenDetail(HealthDetailSection.BODY, null) },
             )
         }
 
         if (state.latestBodyMeasurement != null) {
-            GlassSectionTitle(title = "体成分与围度", subtitle = "来自「来硬的」同步")
-            BodyCompositionGlassCard(measurement = state.latestBodyMeasurement!!)
+            GlassSectionTitle(title = "体成分与围度", subtitle = "来自来硬的")
+            BodyCompositionGlassCard(
+                measurement = state.latestBodyMeasurement!!,
+                onClick = { onOpenDetail(HealthDetailSection.BODY, null) },
+            )
         }
 
         if (state.workoutPreviews.isNotEmpty()) {
-            GlassSectionTitle(title = "训练与心率融合", subtitle = "来硬的力量明细 × 小米手表心率")
+            GlassSectionTitle(title = "训练与心率融合", subtitle = "力量明细 × 手表心率")
             WorkoutsFusionGlassCard(
                 previews = state.workoutPreviews,
-                onOpenSiteHub = onOpenSiteHub,
+                onSelectWorkout = { id -> onOpenDetail(HealthDetailSection.WORKOUT, id) },
             )
         }
 
@@ -235,78 +243,48 @@ private fun DashboardHeader(
 @Composable
 private fun DateSelectorBar(
     selectedDate: String,
-    availableDates: List<String>,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onSelect: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        LiquidGlassCard(
-            cornerRadius = 20.dp,
-            contentPadding = 6.dp,
+    LiquidGlassCard(
+        cornerRadius = 20.dp,
+        contentPadding = 6.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onPrev)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        "‹ 前一天",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Text(
-                    text = dateBadgeLabel(selectedDate),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onNext)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        "后一天 ›",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-
-        if (availableDates.size > 1) {
-            Row(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onPrev)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                availableDates.take(7).forEach { date ->
-                    val active = date == selectedDate
-                    LiquidGlassPill(
-                        selected = active,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        onClick = { onSelect(date) },
-                    ) {
-                        Text(
-                            text = date.removePrefix("2026-").removePrefix("2025-"),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                Text(
+                    "‹ 前一天",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                text = dateBadgeLabel(selectedDate),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onNext)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    "后一天 ›",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
@@ -357,6 +335,7 @@ private fun EmptyDayGlassCard(
 private fun ActivityHeroGlassCard(
     day: HubDayRecord,
     avgSteps7d: Int?,
+    onClick: () -> Unit,
 ) {
     val steps = day.steps ?: 0
     val kcal = day.activeCaloriesKcal ?: 0.0
@@ -366,6 +345,7 @@ private fun ActivityHeroGlassCard(
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
         accentColor = HealthPalette.StepsCoral,
+        onClick = onClick,
         contentPadding = 20.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -479,11 +459,13 @@ private fun RingLegendStat(
 private fun SleepGlassCard(
     day: HubDayRecord,
     avgSleepMin7d: Int?,
+    onClick: () -> Unit,
 ) {
     val sleep = day.sleep
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
         accentColor = HealthPalette.SleepIndigo,
+        onClick = onClick,
         contentPadding = 20.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -568,13 +550,17 @@ private fun SleepStageStat(label: String, minutes: Int, color: Color) {
 }
 
 @Composable
-private fun HeartRateHeroGlassCard(day: HubDayRecord) {
+private fun HeartRateHeroGlassCard(
+    day: HubDayRecord,
+    onClick: () -> Unit,
+) {
     val hr = day.heartRate
     val values = hr?.samples?.mapNotNull { it.getOrNull(1)?.toInt() }.orEmpty()
 
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
         accentColor = HealthPalette.HeartRose,
+        onClick = onClick,
         contentPadding = 18.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -640,6 +626,8 @@ private fun HeartRateHeroGlassCard(day: HubDayRecord) {
 private fun VitalSignsGrid(
     day: HubDayRecord,
     avgRhr7d: Int?,
+    onOpenVitals: () -> Unit,
+    onOpenBody: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -654,6 +642,7 @@ private fun VitalSignsGrid(
                 value = day.restingHeartRateBpm?.toString() ?: "--",
                 unit = "bpm",
                 footnote = avgRhr7d?.let { "7日均值 $it bpm" } ?: "晨起静息评估",
+                onClick = onOpenVitals,
             )
             MiniVitalGlassCard(
                 modifier = Modifier.weight(1f),
@@ -663,6 +652,7 @@ private fun VitalSignsGrid(
                 value = day.spo2Avg?.let { DiagnosticAnalyzer.formatDouble1(it) } ?: "--",
                 unit = "%",
                 footnote = day.spo2Min?.let { "最低 $it% · ${day.spo2Samples ?: 0}次" } ?: "全天监测",
+                onClick = onOpenVitals,
             )
         }
 
@@ -678,6 +668,7 @@ private fun VitalSignsGrid(
                 value = day.weightKg?.let { DiagnosticAnalyzer.formatDouble1(it) } ?: "--",
                 unit = "kg",
                 footnote = "公制记录",
+                onClick = onOpenBody,
             )
             MiniVitalGlassCard(
                 modifier = Modifier.weight(1f),
@@ -687,6 +678,7 @@ private fun VitalSignsGrid(
                 value = day.hrvAvgMs?.let { DiagnosticAnalyzer.formatDouble1(it) } ?: "--",
                 unit = "ms",
                 footnote = "自主神经恢复",
+                onClick = onOpenVitals,
             )
         }
     }
@@ -701,11 +693,13 @@ private fun MiniVitalGlassCard(
     value: String,
     unit: String,
     footnote: String,
+    onClick: () -> Unit = {},
 ) {
     LiquidGlassCard(
         modifier = modifier,
         cornerRadius = 22.dp,
         accentColor = color,
+        onClick = onClick,
         contentPadding = 16.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -809,10 +803,14 @@ private fun ScheduledPlanGlassCard(
 }
 
 @Composable
-private fun BodyCompositionGlassCard(measurement: HubBodyMeasurement) {
+private fun BodyCompositionGlassCard(
+    measurement: HubBodyMeasurement,
+    onClick: () -> Unit,
+) {
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
         accentColor = HealthPalette.WeightViolet,
+        onClick = onClick,
         contentPadding = 18.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -880,12 +878,11 @@ private fun BodyMetricPill(label: String, value: String, color: Color) {
 @Composable
 private fun WorkoutsFusionGlassCard(
     previews: List<HubWorkoutHrPreview>,
-    onOpenSiteHub: () -> Unit,
+    onSelectWorkout: (String) -> Unit,
 ) {
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
         accentColor = HealthPalette.HubEmerald,
-        onClick = onOpenSiteHub,
         contentPadding = 18.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -893,7 +890,12 @@ private fun WorkoutsFusionGlassCard(
                 if (idx > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectWorkout(w.workoutId) },
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1037,5 +1039,4 @@ private fun dateBadgeLabel(dateStr: String): String {
     }
 }
 
-private fun formatChineseDateSubtitle(dateStr: String): String =
-    "北京时间 (UTC+8) · $dateStr"
+private fun formatChineseDateSubtitle(dateStr: String): String = dateStr

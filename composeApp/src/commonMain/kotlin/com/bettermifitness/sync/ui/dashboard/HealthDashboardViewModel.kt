@@ -6,6 +6,7 @@ import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
 import com.bettermifitness.sync.hub.HubAggregator
 import com.bettermifitness.sync.hub.HubBodyMeasurement
 import com.bettermifitness.sync.hub.HubDayRecord
+import com.bettermifitness.sync.hub.HubFitnessWorkout
 import com.bettermifitness.sync.hub.HubGangjiMeta
 import com.bettermifitness.sync.hub.HubLocalStats
 import com.bettermifitness.sync.hub.HubLocalStore
@@ -21,17 +22,28 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+object HealthDetailSection {
+    const val ACTIVITY = "activity"
+    const val SLEEP = "sleep"
+    const val VITALS = "vitals"
+    const val BODY = "body"
+    const val WORKOUT = "workout"
+}
+
 data class HealthDashboardUiState(
     val selectedDate: String = DiagnosticPlatform.currentLocalDate(),
     val availableDates: List<String> = emptyList(),
     val dayRecord: HubDayRecord? = null,
+    val recentDays: List<HubDayRecord> = emptyList(),
     val avgRhr7d: Int? = null,
     val avgSteps7d: Int? = null,
     val avgSleepMin7d: Int? = null,
     val workoutPreviews: List<HubWorkoutHrPreview> = emptyList(),
+    val allWorkouts: List<HubFitnessWorkout> = emptyList(),
     val scheduledPlan: HubTrainingPlan? = null,
     val activeGymName: String? = null,
     val latestBodyMeasurement: HubBodyMeasurement? = null,
+    val allBodyMeasurements: List<HubBodyMeasurement> = emptyList(),
     val localStats: HubLocalStats = HubLocalStats(),
     val siteStatus: HubSiteConfigStatus = HubSiteConfigStatus(),
     val isSyncing: Boolean = false,
@@ -70,6 +82,7 @@ class HealthDashboardViewModel(
             val site = siteSync.loadStatus()
             val meta = localStore.loadGangjiMeta()
             cachedMeta = meta
+            val allWorkouts = localStore.loadWorkouts(limit = 30)
             val previews = aggregator.buildLocalWorkoutHrPreviews(limit = 6)
             val dates = allDays.map { it.date }.sortedDescending()
             val currentSel = _uiState.value.selectedDate
@@ -88,13 +101,16 @@ class HealthDashboardViewModel(
                     selectedDate = effectiveDate,
                     availableDates = dates.take(14),
                     dayRecord = allDays.find { d -> d.date == effectiveDate },
+                    recentDays = allDays.takeLast(14),
                     avgRhr7d = rhrVals.takeIf { l -> l.isNotEmpty() }?.average()?.roundToInt(),
                     avgSteps7d = stepVals.takeIf { l -> l.isNotEmpty() }?.average()?.roundToInt(),
                     avgSleepMin7d = sleepVals.takeIf { l -> l.isNotEmpty() }?.average()?.roundToInt(),
                     workoutPreviews = previews,
+                    allWorkouts = allWorkouts,
                     scheduledPlan = aggregator.resolveScheduledPlan(effectiveDate, meta),
                     activeGymName = meta?.activeGymName,
                     latestBodyMeasurement = resolveBodyMeasurement(effectiveDate, meta),
+                    allBodyMeasurements = meta?.bodyMeasurements.orEmpty(),
                     localStats = stats,
                     siteStatus = site,
                 )

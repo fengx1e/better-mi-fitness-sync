@@ -33,6 +33,7 @@ import com.bettermifitness.sync.ui.components.LiquidGlassBackdrop
 import com.bettermifitness.sync.ui.components.LiquidGlassDock
 import com.bettermifitness.sync.ui.dashboard.HealthDashboardScreen
 import com.bettermifitness.sync.ui.dashboard.HealthDashboardViewModel
+import com.bettermifitness.sync.ui.dashboard.HealthDetailScreen
 import com.bettermifitness.sync.ui.debug.DebugScreen
 import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.hub.SiteHubScreen
@@ -55,6 +56,8 @@ private object Routes {
     const val DEBUG = "debug"
     const val DEBUG_WITH_DATE = "debug/{date}"
     const val SITE_HUB = "site_hub"
+    const val DETAIL = "detail/{section}"
+    const val DETAIL_ITEM = "detail/{section}/{itemId}"
 }
 
 private object MainTabs {
@@ -134,6 +137,13 @@ fun NavGraph() {
                         onOpenSiteHub = { navController.navigate(Routes.SITE_HUB) },
                         onOpenHealthData = { navController.navigate(Routes.HEALTH_DATA) },
                         onOpenDebug = { navController.navigate(Routes.DEBUG) },
+                        onOpenDetail = { section, itemId ->
+                            if (itemId.isNullOrBlank()) {
+                                navController.navigate("detail/$section")
+                            } else {
+                                navController.navigate("detail/$section/$itemId")
+                            }
+                        },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }
@@ -181,6 +191,25 @@ fun NavGraph() {
                         onBack = { navController.popBackStack() },
                     )
                 }
+                composable(Routes.DETAIL) { entry ->
+                    val section = entry.arguments?.getString("section").orEmpty()
+                    HealthDetailScreen(
+                        section = section,
+                        itemId = null,
+                        viewModel = entry.sharedKoinViewModel(navController),
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Routes.DETAIL_ITEM) { entry ->
+                    val section = entry.arguments?.getString("section").orEmpty()
+                    val itemId = entry.arguments?.getString("itemId")
+                    HealthDetailScreen(
+                        section = section,
+                        itemId = itemId,
+                        viewModel = entry.sharedKoinViewModel(navController),
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
         }
     }
@@ -194,6 +223,7 @@ private fun MainLiquidGlassShell(
     onOpenSiteHub: () -> Unit,
     onOpenHealthData: () -> Unit,
     onOpenDebug: () -> Unit,
+    onOpenDetail: (String, String?) -> Unit,
     onLogout: () -> Unit,
 ) {
     val homeViewModel: HomeViewModel = entry.sharedKoinViewModel(navController)
@@ -232,6 +262,7 @@ private fun MainLiquidGlassShell(
                     bottomPadding = dockBottomPadding,
                     onOpenSiteHub = onOpenSiteHub,
                     onOpenDetailedCompare = onOpenHealthData,
+                    onOpenDetail = onOpenDetail,
                 )
 
                 MainTabs.SYNC -> SyncHubTabScreen(

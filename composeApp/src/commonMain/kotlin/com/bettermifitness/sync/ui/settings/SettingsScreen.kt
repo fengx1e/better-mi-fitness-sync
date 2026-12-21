@@ -467,8 +467,8 @@ private fun AboutCard(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         )
         AboutNavRow(
-            title = "开发者链路诊断 (Debug)",
-            subtitle = "原始云端 JSON · 步数去重流水线 · 幂等测试与导出",
+            title = "开发者链路诊断",
+            subtitle = "原始云端数据 · 步数去重流水线 · 幂等测试与导出",
             accentColor = HealthPalette.SleepIndigo,
             icon = AppIcons.Tune,
             onClick = onOpenDebug,

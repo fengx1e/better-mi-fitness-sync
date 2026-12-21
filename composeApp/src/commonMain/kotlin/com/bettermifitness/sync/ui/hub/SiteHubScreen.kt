@@ -64,7 +64,7 @@ fun SiteHubScreen(
             containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    title = { Text("个人健康中枢 · ChatGPT Sites", fontWeight = FontWeight.SemiBold) },
+                    title = { Text("个人健康中枢", fontWeight = FontWeight.SemiBold) },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         titleContentColor = MaterialTheme.colorScheme.onBackground,
@@ -132,7 +132,7 @@ fun SiteHubScreen(
                         ) {
                             GlassMetricBadge(icon = AppIcons.MonitorHeart, color = HealthPalette.Spo2Cyan)
                             Text(
-                                "本地 SQLite 数据主库（UTC+8）",
+                                "本地数据主库",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )

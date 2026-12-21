@@ -506,9 +506,9 @@ class HubAggregator(
                 val topSet = workingOnly.maxByOrNull { it.weightKg }
                 val topDesc = when {
                     topSet == null -> "${ex.sets.size}组"
-                    topSet.durationSec != null -> "${topSet.durationSec}s × ${doneSets.size}组"
-                    topSet.weightKg > 0 -> "${DiagnosticAnalyzer.formatDouble1(topSet.weightKg)}kg×${topSet.reps ?: 0} (${doneSets.size}组)"
-                    else -> "${topSet.reps ?: 0}次 × ${doneSets.size}组"
+                    topSet.durationSec != null -> "${topSet.durationSec}秒 · ${doneSets.size}组"
+                    topSet.weightKg > 0 -> "${DiagnosticAnalyzer.formatDouble1(topSet.weightKg)}kg×${topSet.reps ?: 0} · ${doneSets.size}组"
+                    else -> "${topSet.reps ?: 0}次 · ${doneSets.size}组"
                 }
                 "${ex.name} · $topDesc"
             }
