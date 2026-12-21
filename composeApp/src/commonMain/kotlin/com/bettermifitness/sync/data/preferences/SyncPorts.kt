@@ -11,6 +11,16 @@ interface CredentialsPort {
     suspend fun saveCredentials(credentials: MiCredentials)
 
     /**
+     * Atomically updates only the stored passToken if the persisted account & passToken
+     * still match [expectedUserId] and [expectedOldPassToken] (guards against logout/switch).
+     */
+    suspend fun updatePassTokenIfCurrent(
+        expectedUserId: String,
+        expectedOldPassToken: String,
+        newPassToken: String,
+    ): Boolean = true
+
+    /**
      * Epoch seconds of the last successful login or passport refresh, or null when unknown
      * (never signed in, or credentials stored by a build that predates this key).
      *

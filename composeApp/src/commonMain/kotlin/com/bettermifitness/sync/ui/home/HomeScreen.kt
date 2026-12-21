@@ -63,6 +63,7 @@ fun HomeScreen(
     onSettingsClick: () -> Unit,
     onHealthDataClick: () -> Unit = {},
     onDebugClick: () -> Unit = {},
+    onSiteHubClick: () -> Unit = {},
     onLogout: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -186,6 +187,7 @@ fun HomeScreen(
                 onHealthDataClick = onHealthDataClick,
                 onDebugClick = onDebugClick,
                 onSyncControlClick = onSyncClick,
+                onSiteHubClick = onSiteHubClick,
             )
 
             ActivitySection(state = state)
@@ -452,18 +454,28 @@ private fun DiagnosticSection(
     onHealthDataClick: () -> Unit,
     onDebugClick: () -> Unit,
     onSyncControlClick: () -> Unit,
+    onSiteHubClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionLabel("健康数据与同步诊断")
+        SectionLabel("个人健康数据中心与诊断")
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column {
+                SetupRow(
+                    icon = AppIcons.Sync,
+                    badgeColor = Color(0xFF10A37F),
+                    title = "ChatGPT Sites 私有健康中枢",
+                    detail = "本地 SQLite 主库、训练×心率融合、私有 Sites 自动上传",
+                    showChevron = true,
+                    onClick = onSiteHubClick,
+                )
+                HorizontalDivider(Modifier.padding(start = 52.dp))
                 SetupRow(
                     icon = AppIcons.DirectionsWalk,
                     badgeColor = Color(0xFF0A84FF),

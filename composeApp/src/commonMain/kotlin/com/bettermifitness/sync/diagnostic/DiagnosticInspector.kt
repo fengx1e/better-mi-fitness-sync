@@ -1,6 +1,7 @@
 package com.bettermifitness.sync.diagnostic
 
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.repository.SharedAuthRefresh
 import com.bettermifitness.sync.data.api.HeartRateEntry
 import com.bettermifitness.sync.data.api.SportRecordEntry
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
@@ -52,13 +53,17 @@ class DiagnosticInspector(
             false
         }
 
+        // Single-flight auth refresh for this inspection run so concurrent metric 401s
+        // only rotate passToken once instead of hammering Xiaomi passport 8 times.
+        val sharedRefresh = SharedAuthRefresh { session.refreshSessionDetailed() }
+
         // Helper with single auth retry
         suspend fun <T> withMiAuth(label: String, fallback: T, block: suspend () -> T): T {
             if (!sessionReady) return fallback
             return try {
                 block()
             } catch (_: MiApiException.AuthExpired) {
-                val refreshed = session.refreshSessionDetailed()
+                val refreshed = sharedRefresh.refreshOnce()
                 if (refreshed.isSuccess) {
                     try {
                         block()

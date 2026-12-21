@@ -67,6 +67,25 @@ class CredentialsStore(
         }
     }
 
+    override suspend fun updatePassTokenIfCurrent(
+        expectedUserId: String,
+        expectedOldPassToken: String,
+        newPassToken: String,
+    ): Boolean {
+        if (newPassToken.isBlank()) return false
+        var updated = false
+        dataStore.edit { preferences ->
+            val storedUid = preferences[MI_USER_ID_KEY]
+            val storedPass = preferences[PASS_TOKEN_KEY]
+            if (storedUid == expectedUserId && storedPass == expectedOldPassToken) {
+                preferences[PASS_TOKEN_KEY] = newPassToken
+                preferences[SESSION_REFRESHED_AT_KEY] = Clock.System.now().epochSeconds.toString()
+                updated = true
+            }
+        }
+        return updated
+    }
+
     override suspend fun loadCredentials(): MiCredentials? {
         val prefs = dataStore.data.first()
         val serviceToken = prefs[TOKEN_KEY] ?: return null

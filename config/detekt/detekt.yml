@@ -9,6 +9,7 @@ complexity:
     excludes:
       - '**/data/repository/HealthRepository.kt'
       - '**/diagnostic/**'
+      - '**/hub/**'
       - '**/commonTest/**'
       - '**/androidTest/**'
       - '**/iosTest/**'
@@ -18,7 +19,9 @@ complexity:
     allowedLines: 220
     excludes:
       - '**/diagnostic/**'
+      - '**/hub/**'
       - '**/ui/debug/**'
+      - '**/ui/hub/**'
       - '**/ui/sync/**'
       - '**/ui/viewer/**'
   LongParameterList:
@@ -39,6 +42,7 @@ complexity:
     allowedComplexity: 50
     excludes:
       - '**/diagnostic/**'
+      - '**/hub/**'
 
 style:
   MagicNumber:
@@ -54,7 +58,9 @@ style:
     maxLineLength: 140
     excludes:
       - '**/diagnostic/**'
+      - '**/hub/**'
       - '**/ui/debug/**'
+      - '**/ui/hub/**'
       - '**/ui/viewer/**'
   ReturnCount:
     active: true

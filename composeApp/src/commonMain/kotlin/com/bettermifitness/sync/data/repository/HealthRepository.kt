@@ -2,9 +2,16 @@ package com.bettermifitness.sync.data.repository
 
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.SessionRefreshResult
-import com.bettermifitness.sync.data.api.HeartRateEntry
+import com.bettermifitness.sync.data.api.ActiveCaloriesSample
+import com.bettermifitness.sync.data.api.DistanceSample
 import com.bettermifitness.sync.data.api.FitnessResponse
+import com.bettermifitness.sync.data.api.HeartRateEntry
+import com.bettermifitness.sync.data.api.HeartRateSample
+import com.bettermifitness.sync.data.api.HrvSample
 import com.bettermifitness.sync.data.api.SleepEntry
+import com.bettermifitness.sync.data.api.SleepSession
+import com.bettermifitness.sync.data.api.SpO2Sample
+import com.bettermifitness.sync.data.api.StepsRecord
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
@@ -21,6 +28,7 @@ import com.bettermifitness.sync.diagnostic.StepsPipelineBreakdown
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthTimePolicy
+import com.bettermifitness.sync.hub.HubAggregator
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -86,6 +94,7 @@ class HealthRepository(
     private val session: MiSessionManager,
     private val healthWriter: HealthStore,
     private val diagnosticHistory: DiagnosticHistoryStore? = null,
+    private val hubAggregator: HubAggregator? = null,
 ) : HealthSyncRunner {
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
@@ -102,6 +111,16 @@ class HealthRepository(
     private var currentDryRun: Boolean = false
     private val currentTraces = linkedMapOf<String, MetricSyncTrace>()
     private var currentStepsBreakdown: StepsPipelineBreakdown? = null
+    private var hubSteps: List<StepsRecord> = emptyList()
+    private var hubDistance: List<DistanceSample> = emptyList()
+    private var hubCalories: List<ActiveCaloriesSample> = emptyList()
+    private var hubSleep: List<SleepSession> = emptyList()
+    private var hubHr: List<HeartRateSample> = emptyList()
+    private var hubRhr: List<HeartRateSample> = emptyList()
+    private var hubSpo2: List<SpO2Sample> = emptyList()
+    private var hubWeight: List<WeightMeasurement> = emptyList()
+    private var hubHrv: List<HrvSample> = emptyList()
+    private var hubWorkouts: List<WorkoutSession> = emptyList()
 
     override suspend fun syncAll(
         from: String,
@@ -134,6 +153,16 @@ class HealthRepository(
         stateMutex.withLock {
             currentTraces.clear()
             currentStepsBreakdown = null
+            hubSteps = emptyList()
+            hubDistance = emptyList()
+            hubCalories = emptyList()
+            hubSleep = emptyList()
+            hubHr = emptyList()
+            hubRhr = emptyList()
+            hubSpo2 = emptyList()
+            hubWeight = emptyList()
+            hubHrv = emptyList()
+            hubWorkouts = emptyList()
         }
         syncProgress.value = SyncProgress()
 
@@ -315,6 +344,7 @@ class HealthRepository(
             stepsBreakdown = stepsBd,
         )
         diagnosticHistory?.recordSyncReport(report)
+        persistAndUploadHubData(dryRun = dryRun, succeeded = runResult.succeeded)
         DiagnosticPlatform.log(
             "SYNC_END",
             mapOf(
@@ -336,6 +366,7 @@ class HealthRepository(
             val raw = response.result?.dataList.orEmpty().map { it.toRaw() }
             val samples = MiFitnessParsers.parseRestingHeartRateSamples(raw)
             val clean = HealthDataNormalizer.normalizeHeartRate(samples)
+            stateMutex.withLock { hubRhr = clean }
             if (clean.isNotEmpty() && !currentDryRun) healthWriter.writeRestingHeartRate(samples)
             recordTrace(
                 metricKey = "resting_heart_rate",
@@ -380,6 +411,7 @@ class HealthRepository(
                 hrManualRows.await().map { it.toRaw() } +
                 hrManualLatest.await().map { it.toRaw() }
             val samples = MiFitnessParsers.parseHeartRateSamples(raw)
+            stateMutex.withLock { hubHr = HealthDataNormalizer.normalizeHeartRate(samples) }
             val nowSec = HealthTimePolicy.nowEpochSeconds()
             val planned = DiagnosticAnalyzer.buildPlannedHrSummary(
                 samples,
@@ -417,6 +449,7 @@ class HealthRepository(
         runMetric("sleep", "sleep") {
             val raw = sleepRows.await().result?.dataList.orEmpty().map { it.toRaw() }
             val sessions = MiFitnessParsers.parseSleepSessions(raw)
+            stateMutex.withLock { hubSleep = HealthDataNormalizer.normalizeSleep(sessions) }
             val nowSec = HealthTimePolicy.nowEpochSeconds()
             val planned = DiagnosticAnalyzer.buildPlannedSleepRecords(
                 sessions,
@@ -457,6 +490,7 @@ class HealthRepository(
         runMetric("hrv", "hrv") {
             val raw = sleepRows.await().result?.dataList.orEmpty().map { it.toRaw() }
             val samples = MiFitnessParsers.parseHrvSamples(raw)
+            stateMutex.withLock { hubHrv = HealthDataNormalizer.normalizeHrv(samples) }
             if (samples.isNotEmpty() && !currentDryRun) healthWriter.writeHrv(samples)
             recordTrace(
                 metricKey = "hrv",
@@ -495,6 +529,7 @@ class HealthRepository(
             // Minute stream already contains workout-period steps; subtract the overlap
             // so Health totals don't double-count the per-workout step records (issue #51).
             val adjusted = HealthDataNormalizer.subtractWorkoutSteps(records, workouts)
+            stateMutex.withLock { hubSteps = HealthDataNormalizer.normalizeSteps(records) }
             val planned = DiagnosticAnalyzer.buildPlannedStepRecords(
                 adjusted,
                 nowSec,
@@ -553,6 +588,7 @@ class HealthRepository(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
+            stateMutex.withLock { hubDistance = HealthDataNormalizer.normalizeDistance(samples) }
             val planned = DiagnosticAnalyzer.buildPlannedDistanceRecords(
                 adjusted,
                 HealthTimePolicy.nowEpochSeconds(),
@@ -584,6 +620,7 @@ class HealthRepository(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
+            stateMutex.withLock { hubCalories = HealthDataNormalizer.normalizeActiveCalories(adjusted) }
             val planned = DiagnosticAnalyzer.buildPlannedActiveCaloriesRecords(
                 adjusted,
                 HealthTimePolicy.nowEpochSeconds(),
@@ -621,6 +658,7 @@ class HealthRepository(
             }
             val raw = byTime + manualByTime + manualLatest
             val samples = MiFitnessParsers.parseSpO2Samples(raw)
+            stateMutex.withLock { hubSpo2 = HealthDataNormalizer.normalizeSpO2(samples) }
             val planned = DiagnosticAnalyzer.buildPlannedSpo2Records(
                 samples,
                 HealthTimePolicy.nowEpochSeconds(),
@@ -643,6 +681,8 @@ class HealthRepository(
         runMetric("weight", "weight") {
             val miLatest = getMiLatestWeight()
             val hcLatest = try { healthWriter.readLatestWeight() } catch (_: Exception) { null }
+            val bestWeight = listOfNotNull(miLatest, hcLatest).maxByOrNull { it.timestamp }
+            if (bestWeight != null) stateMutex.withLock { hubWeight = listOf(bestWeight) }
             if (currentDryRun) {
                 recordTrace(
                     metricKey = "weight",
@@ -761,6 +801,7 @@ class HealthRepository(
                 hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
             )
             val sessions = if (currentDryRun) parsed else enrichWorkouts(parsed, hrSamples)
+            stateMutex.withLock { hubWorkouts = sessions }
             val planned = DiagnosticAnalyzer.buildPlannedWorkoutRecords(
                 sessions,
                 HealthTimePolicy.nowEpochSeconds(),
@@ -1122,6 +1163,48 @@ class HealthRepository(
             syncProgress.value = syncProgress.value.withMetric(metric, state)
         }
     }
+
+    private suspend fun persistAndUploadHubData(dryRun: Boolean, succeeded: Int) {
+        val agg = hubAggregator ?: return
+        try {
+            val buf = stateMutex.withLock {
+                HubRunBuffer(
+                    hubSteps, hubDistance, hubCalories, hubSleep, hubHr,
+                    hubRhr, hubSpo2, hubWeight, hubHrv, hubWorkouts,
+                )
+            }
+            agg.recordSyncedMiData(
+                steps = buf.steps,
+                distance = buf.distance,
+                activeCalories = buf.calories,
+                sleep = buf.sleep,
+                heartRate = buf.hr,
+                restingHeartRate = buf.rhr,
+                spo2 = buf.spo2,
+                weight = buf.weight,
+                hrv = buf.hrv,
+                workouts = buf.workouts,
+            )
+            if (!dryRun && succeeded > 0) {
+                agg.uploadToSiteIfAutoEnabled()
+            }
+        } catch (e: Exception) {
+            DiagnosticPlatform.log("HUB_SYNC_ERROR", mapOf("error" to (e.message ?: e::class.simpleName)))
+        }
+    }
+
+    private data class HubRunBuffer(
+        val steps: List<StepsRecord>,
+        val distance: List<DistanceSample>,
+        val calories: List<ActiveCaloriesSample>,
+        val sleep: List<SleepSession>,
+        val hr: List<HeartRateSample>,
+        val rhr: List<HeartRateSample>,
+        val spo2: List<SpO2Sample>,
+        val weight: List<WeightMeasurement>,
+        val hrv: List<HrvSample>,
+        val workouts: List<WorkoutSession>,
+    )
 
     companion object {
         /** Max concurrent Mi cloud requests during parallel sync (rate-limit safety). */

@@ -23,6 +23,7 @@ import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.ui.debug.DebugScreen
 import com.bettermifitness.sync.ui.home.HomeScreen
+import com.bettermifitness.sync.ui.hub.SiteHubScreen
 import com.bettermifitness.sync.ui.login.LoginScreen
 import com.bettermifitness.sync.ui.settings.SettingsScreen
 import com.bettermifitness.sync.ui.sync.SyncScreen
@@ -37,6 +38,7 @@ private object Routes {
     const val HEALTH_DATA = "health_data"
     const val DEBUG = "debug"
     const val DEBUG_WITH_DATE = "debug/{date}"
+    const val SITE_HUB = "site_hub"
 }
 
 // Login is not in NavHost, so Back from Home cannot pop to Login.
@@ -109,6 +111,7 @@ fun NavGraph() {
                         onSettingsClick = { navController.navigate(Routes.SETTINGS) },
                         onHealthDataClick = { navController.navigate(Routes.HEALTH_DATA) },
                         onDebugClick = { navController.navigate(Routes.DEBUG) },
+                        onSiteHubClick = { navController.navigate(Routes.SITE_HUB) },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }
@@ -144,6 +147,12 @@ fun NavGraph() {
                     DebugScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
                         initialDate = dateArg,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Routes.SITE_HUB) { entry ->
+                    SiteHubScreen(
+                        viewModel = entry.sharedKoinViewModel(navController),
                         onBack = { navController.popBackStack() },
                     )
                 }

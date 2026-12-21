@@ -18,9 +18,13 @@ import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthWriter
+import com.bettermifitness.sync.hub.HubAggregator
+import com.bettermifitness.sync.hub.HubLocalStore
+import com.bettermifitness.sync.hub.SiteSyncBridge
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.ui.debug.DebugViewModel
 import com.bettermifitness.sync.ui.home.HomeViewModel
+import com.bettermifitness.sync.ui.hub.SiteHubViewModel
 import com.bettermifitness.sync.ui.login.LoginViewModel
 import com.bettermifitness.sync.ui.settings.SettingsViewModel
 import com.bettermifitness.sync.ui.sync.SyncViewModel
@@ -54,7 +58,8 @@ fun commonAppModule(): Module = module {
     single<HealthPermissionRequester> { get<HealthWriter>() }
 
     single { DiagnosticHistoryStore() }
-    single { HealthRepository(get(), get<HealthStore>(), get<DiagnosticHistoryStore>()) }
+    single { HubAggregator(get<HubLocalStore>(), get<SiteSyncBridge>()) }
+    single { HealthRepository(get(), get<HealthStore>(), get<DiagnosticHistoryStore>(), get<HubAggregator>()) }
     single<HealthSyncRunner> { get<HealthRepository>() }
     single {
         DiagnosticInspector(
@@ -87,4 +92,5 @@ fun commonAppModule(): Module = module {
     viewModelOf(::SettingsViewModel)
     viewModelOf(::HealthDataViewerViewModel)
     viewModelOf(::DebugViewModel)
+    viewModelOf(::SiteHubViewModel)
 }

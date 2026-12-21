@@ -1,10 +1,19 @@
-# <img src="branding/app-icon.svg" alt="" width="40" height="40" align="absmiddle" /> Better Mi Fitness Sync (CN Accuracy & Diagnostics Fork)
+# <img src="branding/app-icon.svg" alt="" width="40" height="40" align="absmiddle" /> Better Mi Fitness Sync → 个人运动健康数据中心 (CN Accuracy + ChatGPT Sites Hub)
 
 > Forked from [ilyasaftr/better-mi-fitness-sync](https://github.com/ilyasaftr/better-mi-fitness-sync) · MIT License
 
-将 **小米运动健康（Mi Fitness，支持中国区 `hlth.io.mi.com`）** 的云端健康数据精准同步至 Android **Health Connect**（及 iOS Apple Health）。
+集 **中国区小米运动健康精准同步（Health Connect）**、**本地 SQLite 健康与训练数据主库**、**杠迹（来硬的）力量训练×手表心率融合** 与 **私有 ChatGPT Sites MCP 插件（`site-plugin/`）** 于一体的个人运动健康数据中心。
 
-本 Fork 针对中国区小米运动健康 + 小米穿戴设备（如 **Xiaomi Watch S4**）在 Health Connect 中出现的**步数翻倍虚高、双设备重复睡眠、静息心率更新滞后**等问题进行了真机抓包定位与针对性修复，并新增了**健康数据多阶段对照查看、Debug 链路诊断、Dry Run / 指定日期范围同步与脱敏 JSON 导出**能力。
+### v2.0.0 新增架构与核心能力
+
+- **私有 ChatGPT Sites 插件（[site-plugin/README.md](site-plugin/README.md)）**：
+  - 基于 ChatGPT Sites 原生 D1 SQLite（最高 10 GB）托管 **10 个全北京时间（`Asia/Shanghai`, UTC+8）MCP 工具**，彻底摆脱 ChatGPT Health 的 `UTC-8` 切日与凌晨 04:00 睡眠截断；
+  - 采用与 **杠迹（来硬的）** 一致的私有 Sites 双层鉴权（`OAI-Sites-Authorization` 网关令牌 + `/manage/sync` 生成的 SHA-256 `Authorization` 上传密钥）；
+  - 原生兼容 `PUT /hub/v1/health`（小米健康 gzip 增量合并上传）、`PUT /gangji/v1/backup`（杠迹 `v1/v2` 备份直传）与 `GET /hub/v1/health/export`（供健身软件回读清洗后心率/睡眠/步数）；
+  - 自动按时间轴融合杠迹力量训练与小米手表逐分钟心率，支持动作/每组峰值心率与休息 60 秒后心率回落分析（`get_exercise_heart_rate`）。
+- **Android 端重构与防掉登录修复**：
+  - 移植上游 PR #69 核心保活修复：收到小米旋转后的新 `passToken` 立刻在 `NonCancellable` 中原子落盘，并修复 `DiagnosticInspector` 并发多次刷新问题；
+  - 新增本地 SQLite 主库（`mi_health_hub.db`）与「ChatGPT Sites 私有健康中枢」配置页（Android Keystore AES-256-GCM 加密存储双凭证、测试连接、每次小米同步后自动上传、导出融合 JSON）。
 
 ---
 

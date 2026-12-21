@@ -14,6 +14,8 @@ import io.ktor.http.Parameters
 import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.parseQueryString
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -246,11 +248,16 @@ class MiAuth(
     /**
      * Re-mint serviceToken (and ssecurity when needed) using a stored [passToken].
      * Mirrors APK force-refresh via [XMPassport.loginByPassToken] + signed STS.
+     *
+     * [onPassTokenRotated] is invoked immediately (under [NonCancellable]) whenever
+     * Xiaomi rotates the passToken so a subsequent STS/network failure never loses
+     * the fresh token and breaks the rotation chain (upstream PR #69).
      */
     suspend fun refreshWithPassToken(
         credentials: MiCredentials,
         sid: String = PassportAuthUtils.DEFAULT_SID,
         callback: String = PassportAuthUtils.DEFAULT_STS_CALLBACK,
+        onPassTokenRotated: suspend (String) -> Unit = {},
     ): MiCredentials {
         if (credentials.passToken.isBlank()) {
             throw MiAuthException(
@@ -293,6 +300,7 @@ class MiAuth(
                 callback = callback,
                 previousPassToken = credentials.passToken,
                 previousCUserId = credentials.cUserId,
+                onPassTokenRotated = onPassTokenRotated,
             )
 
             val region = refreshed.region.takeIf { it.isNotBlank() }
@@ -618,6 +626,7 @@ class MiAuth(
         callback: String,
         previousPassToken: String?,
         previousCUserId: String,
+        onPassTokenRotated: suspend (String) -> Unit = {},
     ): MiCredentials {
         val accountCookies = cookieStorage.get(Url("https://account.xiaomi.com/"))
         val userId = accountCookies.firstOrNull { it.name == "userId" }?.value?.takeIf { it.isNotBlank() }
@@ -705,6 +714,7 @@ class MiAuth(
             )
         if (effectivePass != oldPass) {
             updatePassTokenCookie(cookieStorage, effectivePass)
+            withContext(NonCancellable) { onPassTokenRotated(effectivePass) }
         }
 
         var ssecurity = obj["ssecurity"]?.jsonPrimitive?.content.orEmpty()
@@ -714,6 +724,7 @@ class MiAuth(
             harvested.rotatedPassToken?.takeIf { it != effectivePass }?.let {
                 effectivePass = it
                 updatePassTokenCookie(cookieStorage, it)
+                withContext(NonCancellable) { onPassTokenRotated(it) }
             }
         }
         if (ssecurity.isEmpty()) {

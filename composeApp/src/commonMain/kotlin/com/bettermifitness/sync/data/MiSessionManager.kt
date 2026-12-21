@@ -89,7 +89,20 @@ class MiSessionManager(
         }
 
         return@withLock try {
-            val refreshed = miAuth.refreshWithPassToken(current)
+            var storedPass = current.passToken
+            val refreshed = miAuth.refreshWithPassToken(
+                credentials = current,
+                onPassTokenRotated = { rotated ->
+                    if (rotated.isNotBlank() && rotated != storedPass) {
+                        val saved = credentialsStore.updatePassTokenIfCurrent(
+                            expectedUserId = current.userId,
+                            expectedOldPassToken = storedPass,
+                            newPassToken = rotated,
+                        )
+                        if (saved) storedPass = rotated
+                    }
+                },
+            )
             credentialsStore.saveCredentials(refreshed)
             val effective = credentialsStore.loadCredentials() ?: refreshed
             activate(effective)

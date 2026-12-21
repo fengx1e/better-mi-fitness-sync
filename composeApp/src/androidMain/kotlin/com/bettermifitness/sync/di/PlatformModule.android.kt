@@ -7,6 +7,10 @@ import androidx.datastore.preferences.core.Preferences
 import com.bettermifitness.sync.diagnostic.AndroidHealthDiagnosticStore
 import com.bettermifitness.sync.diagnostic.HealthDiagnosticStore
 import com.bettermifitness.sync.health.HealthWriter
+import com.bettermifitness.sync.hub.AndroidHubLocalStore
+import com.bettermifitness.sync.hub.AndroidSiteSyncBridge
+import com.bettermifitness.sync.hub.HubLocalStore
+import com.bettermifitness.sync.hub.SiteSyncBridge
 import okio.Path.Companion.toPath
 import org.koin.core.module.Module
 import org.koin.dsl.module
@@ -34,4 +38,6 @@ actual fun platformModule(): Module = module {
     }
     single { HealthWriter(appContext) }
     single<HealthDiagnosticStore> { AndroidHealthDiagnosticStore(appContext) }
+    single<HubLocalStore> { AndroidHubLocalStore(appContext) }
+    single<SiteSyncBridge> { AndroidSiteSyncBridge(appContext) }
 }

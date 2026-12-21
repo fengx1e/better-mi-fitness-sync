@@ -6,6 +6,10 @@ import androidx.datastore.preferences.core.Preferences
 import com.bettermifitness.sync.diagnostic.HealthDiagnosticStore
 import com.bettermifitness.sync.diagnostic.IosHealthDiagnosticStore
 import com.bettermifitness.sync.health.HealthWriter
+import com.bettermifitness.sync.hub.HubLocalStore
+import com.bettermifitness.sync.hub.IosHubLocalStore
+import com.bettermifitness.sync.hub.IosSiteSyncBridge
+import com.bettermifitness.sync.hub.SiteSyncBridge
 import kotlinx.cinterop.ExperimentalForeignApi
 import okio.Path.Companion.toPath
 import org.koin.core.module.Module
@@ -32,4 +36,6 @@ actual fun platformModule(): Module = module {
     }
     single { HealthWriter() }
     single<HealthDiagnosticStore> { IosHealthDiagnosticStore() }
+    single<HubLocalStore> { IosHubLocalStore() }
+    single<SiteSyncBridge> { IosSiteSyncBridge() }
 }
