@@ -144,7 +144,11 @@ fun SiteHubScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Text("本地逐分钟心率样本：${s.totalHrSamples} 条", style = MaterialTheme.typography.bodyMedium)
-                        Text("本地力量训练记录：${s.fitnessWorkoutsCount} 次", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "已汇总「来硬的」数据：${s.fitnessWorkoutsCount} 次训练 · ${s.bodyMeasurementsCount} 条体成分 · ${s.plansCount} 个计划" +
+                                (s.activeGymName?.let { " · 场地 $it" } ?: ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         val cfg = state.configStatus
                         if (cfg.lastUploadAtMs > 0L) {
                             Text(
@@ -294,6 +298,15 @@ fun SiteHubScreen(
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
                             Text("立即上传健康快照至 ChatGPT Site", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        OutlinedButton(
+                            onClick = viewModel::pullGangjiNow,
+                            enabled = state.busyAction == null,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                        ) {
+                            Text("从私有 Site 拉取「来硬的」训练/体成分/排程")
                         }
 
                         if (state.configStatus.hasGatewayToken || state.configStatus.hasUploadKey || state.configStatus.siteUrl.isNotBlank()) {

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 /**
  * Local SQLite Source-of-Truth database for Personal Sports & Health Data Hub.
  * Stores Beijing-time Mi Fitness daily records (including minute-level HR) and
- * imported fitness-app workouts (Gangji / Xunji / custom) independently of cloud Sites.
+ * imported Gangji (来硬的 v2) workouts, body composition measurements, plans & schedule.
  */
 class AndroidHubLocalStore(context: Context) : HubLocalStore {
     private val dbHelper = HubDbHelper(context.applicationContext)
@@ -124,6 +124,38 @@ class AndroidHubLocalStore(context: Context) : HubLocalStore {
         out
     }
 
+    override suspend fun saveGangjiMeta(meta: HubGangjiMeta): Unit = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        val cv = ContentValues().apply {
+            put("key", KEY_GANGJI_META)
+            put("value_json", json.encodeToString(meta))
+            put("updated_at", System.currentTimeMillis())
+        }
+        db.insertWithOnConflict("hub_kv", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        Unit
+    }
+
+    override suspend fun loadGangjiMeta(): HubGangjiMeta? = withContext(Dispatchers.IO) {
+        val db = dbHelper.readableDatabase
+        db.query(
+            "hub_kv",
+            arrayOf("value_json"),
+            "key = ?",
+            arrayOf(KEY_GANGJI_META),
+            null,
+            null,
+            null,
+            "1",
+        ).use { c ->
+            if (!c.moveToFirst()) return@withContext null
+            try {
+                json.decodeFromString<HubGangjiMeta>(c.getString(0))
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
     override suspend fun stats(): HubLocalStats = withContext(Dispatchers.IO) {
         val db = dbHelper.readableDatabase
         var daysCount = 0
@@ -145,12 +177,16 @@ class AndroidHubLocalStore(context: Context) : HubLocalStore {
         db.rawQuery("SELECT COUNT(*) FROM fitness_workouts", null).use { c ->
             if (c.moveToFirst()) workoutsCount = c.getInt(0)
         }
+        val meta = loadGangjiMeta()
         HubLocalStats(
             healthDaysCount = daysCount,
             earliestDate = earliest,
             latestDate = latest,
             totalHrSamples = totalHr,
             fitnessWorkoutsCount = workoutsCount,
+            bodyMeasurementsCount = meta?.bodyMeasurements?.size ?: 0,
+            plansCount = meta?.plans?.size ?: 0,
+            activeGymName = meta?.activeGymName,
         )
     }
 
@@ -160,13 +196,14 @@ class AndroidHubLocalStore(context: Context) : HubLocalStore {
         try {
             db.delete("health_days", null, null)
             db.delete("fitness_workouts", null, null)
+            db.delete("hub_kv", null, null)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
     }
 
-    private class HubDbHelper(context: Context) : SQLiteOpenHelper(context, "mi_health_hub.db", null, 1) {
+    private class HubDbHelper(context: Context) : SQLiteOpenHelper(context, "mi_health_hub.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE health_days (" +
@@ -186,8 +223,26 @@ class AndroidHubLocalStore(context: Context) : HubLocalStore {
                     "updated_at INTEGER NOT NULL)",
             )
             db.execSQL("CREATE INDEX idx_fitness_workouts_start ON fitness_workouts(started_at_sec DESC)")
+            createKvTable(db)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                createKvTable(db)
+            }
+        }
+
+        private fun createKvTable(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS hub_kv (" +
+                    "key TEXT PRIMARY KEY, " +
+                    "value_json TEXT NOT NULL, " +
+                    "updated_at INTEGER NOT NULL)",
+            )
+        }
+    }
+
+    companion object {
+        private const val KEY_GANGJI_META = "gangji_meta_v2"
     }
 }

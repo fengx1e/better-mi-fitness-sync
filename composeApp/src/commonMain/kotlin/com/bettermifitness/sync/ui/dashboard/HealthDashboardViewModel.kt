@@ -4,10 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
 import com.bettermifitness.sync.hub.HubAggregator
+import com.bettermifitness.sync.hub.HubBodyMeasurement
 import com.bettermifitness.sync.hub.HubDayRecord
+import com.bettermifitness.sync.hub.HubGangjiMeta
 import com.bettermifitness.sync.hub.HubLocalStats
 import com.bettermifitness.sync.hub.HubLocalStore
 import com.bettermifitness.sync.hub.HubSiteConfigStatus
+import com.bettermifitness.sync.hub.HubTrainingPlan
 import com.bettermifitness.sync.hub.HubWorkoutHrPreview
 import com.bettermifitness.sync.hub.SiteSyncBridge
 import com.bettermifitness.sync.sync.SyncCoordinator
@@ -26,6 +29,9 @@ data class HealthDashboardUiState(
     val avgSteps7d: Int? = null,
     val avgSleepMin7d: Int? = null,
     val workoutPreviews: List<HubWorkoutHrPreview> = emptyList(),
+    val scheduledPlan: HubTrainingPlan? = null,
+    val activeGymName: String? = null,
+    val latestBodyMeasurement: HubBodyMeasurement? = null,
     val localStats: HubLocalStats = HubLocalStats(),
     val siteStatus: HubSiteConfigStatus = HubSiteConfigStatus(),
     val isSyncing: Boolean = false,
@@ -42,6 +48,8 @@ class HealthDashboardViewModel(
 
     private val _uiState = MutableStateFlow(HealthDashboardUiState())
     val uiState: StateFlow<HealthDashboardUiState> = _uiState
+
+    private var cachedMeta: HubGangjiMeta? = null
 
     init {
         viewModelScope.launch {
@@ -60,7 +68,9 @@ class HealthDashboardViewModel(
             val allDays = localStore.loadDays()
             val stats = localStore.stats()
             val site = siteSync.loadStatus()
-            val previews = aggregator.buildLocalWorkoutHrPreviews(limit = 5)
+            val meta = localStore.loadGangjiMeta()
+            cachedMeta = meta
+            val previews = aggregator.buildLocalWorkoutHrPreviews(limit = 6)
             val dates = allDays.map { it.date }.sortedDescending()
             val currentSel = _uiState.value.selectedDate
             val effectiveDate = when {
@@ -82,6 +92,9 @@ class HealthDashboardViewModel(
                     avgSteps7d = stepVals.takeIf { l -> l.isNotEmpty() }?.average()?.roundToInt(),
                     avgSleepMin7d = sleepVals.takeIf { l -> l.isNotEmpty() }?.average()?.roundToInt(),
                     workoutPreviews = previews,
+                    scheduledPlan = aggregator.resolveScheduledPlan(effectiveDate, meta),
+                    activeGymName = meta?.activeGymName,
+                    latestBodyMeasurement = resolveBodyMeasurement(effectiveDate, meta),
                     localStats = stats,
                     siteStatus = site,
                 )
@@ -92,10 +105,13 @@ class HealthDashboardViewModel(
     fun selectDate(date: String) {
         viewModelScope.launch {
             val allDays = localStore.loadDays()
+            val meta = cachedMeta ?: localStore.loadGangjiMeta().also { cachedMeta = it }
             _uiState.update {
                 it.copy(
                     selectedDate = date,
                     dayRecord = allDays.find { d -> d.date == date },
+                    scheduledPlan = aggregator.resolveScheduledPlan(date, meta),
+                    latestBodyMeasurement = resolveBodyMeasurement(date, meta),
                 )
             }
         }
@@ -127,5 +143,11 @@ class HealthDashboardViewModel(
             }
             _uiState.update { it.copy(bannerMessage = msg, bannerIsError = err) }
         }
+    }
+
+    private fun resolveBodyMeasurement(date: String, meta: HubGangjiMeta?): HubBodyMeasurement? {
+        val list = meta?.bodyMeasurements.orEmpty()
+        if (list.isEmpty()) return null
+        return list.lastOrNull { it.date <= date } ?: list.lastOrNull()
     }
 }

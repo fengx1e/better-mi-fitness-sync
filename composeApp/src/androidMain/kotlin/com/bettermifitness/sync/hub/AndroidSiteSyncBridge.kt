@@ -202,6 +202,60 @@ class AndroidSiteSyncBridge(context: Context) : SiteSyncBridge {
         )
     }
 
+    override suspend fun pullGangjiBackup(): GangjiPullResult = withContext(Dispatchers.IO) {
+        val status = loadStatus()
+        if (status.siteUrl.isBlank() || !status.hasGatewayToken || !status.hasUploadKey) {
+            return@withContext GangjiPullResult(false, message = "请先保存私有 ChatGPT Site 地址与双层密钥")
+        }
+        val (gw, key) = try {
+            open("gw") to open("key")
+        } catch (_: Exception) {
+            return@withContext GangjiPullResult(false, message = "本地加密凭据读取失败，请重新保存")
+        }
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(status.siteUrl + "/hub/v1/gangji/export").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 45_000
+                instanceFollowRedirects = false
+                useCaches = false
+                setRequestProperty("OAI-Sites-Authorization", "Bearer $gw")
+                setRequestProperty("Authorization", "Bearer $key")
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = conn.responseCode
+            val stream = if (code >= 400) conn.errorStream else conn.inputStream
+            val bodyText = stream?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty()
+            if (code !in 200..299) {
+                val classified = classifyResponse(code, bodyText.take(16 * 1024))
+                return@withContext GangjiPullResult(false, httpCode = code, message = classified.message)
+            }
+            val root = JSONObject(bodyText)
+            val hasData = root.optBoolean("hasData", false)
+            val backupObj = root.optJSONObject("backup")
+            if (!hasData || backupObj == null) {
+                return@withContext GangjiPullResult(
+                    success = true,
+                    httpCode = code,
+                    hasData = false,
+                    message = "云端站点暂未收到来硬的训练快照（请先在「来硬的」同步一次）",
+                )
+            }
+            GangjiPullResult(
+                success = true,
+                httpCode = code,
+                hasData = true,
+                backupJson = backupObj.toString(),
+                message = "已从云端拉取最新来硬的训练快照",
+            )
+        } catch (e: Exception) {
+            GangjiPullResult(false, message = "拉取来硬的数据失败：${e.message ?: e::class.simpleName}")
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     private fun executeRequest(
         baseUrl: String,
         method: String,

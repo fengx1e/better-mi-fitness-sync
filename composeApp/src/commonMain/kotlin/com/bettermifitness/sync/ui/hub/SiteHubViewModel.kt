@@ -175,6 +175,42 @@ class SiteHubViewModel(
         }
     }
 
+    fun pullGangjiNow() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyAction = "正在从私有 ChatGPT Site 拉取「来硬的」最新数据...", statusBanner = null) }
+            val result = aggregator.pullAndImportGangjiFromSite()
+            val stats = localStore.stats()
+            val previews = aggregator.buildLocalWorkoutHrPreviews(limit = 10)
+            result.fold(
+                onSuccess = { summary ->
+                    val msg = if (summary.workoutsImported == 0 && summary.bodyMeasurementsImported == 0 && summary.plansImported == 0) {
+                        "远端站点暂无「来硬的」备份，请先在「来硬的」同步一次"
+                    } else {
+                        "已汇总来硬的数据：${summary.workoutsImported} 次训练 · ${summary.bodyMeasurementsImported} 条体成分 · ${summary.plansImported} 个计划"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            busyAction = null,
+                            localStats = stats,
+                            workoutPreviews = previews,
+                            statusBanner = msg,
+                            statusIsError = false,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        it.copy(
+                            busyAction = null,
+                            statusBanner = e.message ?: "拉取来硬的数据失败",
+                            statusIsError = true,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
     fun exportHubJson() {
         viewModelScope.launch {
             _uiState.update { it.copy(busyAction = "导出本地融合 JSON 中...", statusBanner = null) }

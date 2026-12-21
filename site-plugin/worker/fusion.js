@@ -1,7 +1,7 @@
 /**
  * Core Health + Fitness Data Fusion Engine (Asia/Shanghai UTC+8).
  * Combines Mi Fitness physiological data (steps, sleep, minute HR, RHR, SpO2, calories, distance, weight, HRV)
- * with Gangji (来硬的/杠迹) and Hub strength-training logs (exercises, sets, weights, reps, RPE, timestamps).
+ * with Gangji (来硬的/杠迹 v2, exerciseIds=2, planRevision=2) strength-training logs, body measurements & schedule.
  */
 
 function buildHrIndex(healthData) {
@@ -26,7 +26,6 @@ function buildHrIndex(healthData) {
     }
   }
   all.sort((a, b) => a.ts - b.ts);
-  // Deduplicate identical timestamp
   const dedup = [];
   for (const s of all) {
     if (!dedup.length || dedup[dedup.length - 1].ts !== s.ts) {
@@ -40,7 +39,6 @@ function buildHrIndex(healthData) {
 
 function sliceHr(hrIndex, startSec, endSec) {
   if (!hrIndex.length || endSec < startSec) return [];
-  // Binary search lower bound
   let lo = 0;
   let hi = hrIndex.length;
   while (lo < hi) {
@@ -80,10 +78,11 @@ function summarizeHr(samples) {
   };
 }
 
-function computeVolumeKg(weightKg, reps, loadType = 'total', sides = 'both') {
+function computeVolumeKg(weightKg, reps, loadType = 'total', sides = 'both', setSide = null) {
   if (!Number.isFinite(weightKg) || weightKg <= 0 || !Number.isFinite(reps) || reps <= 0) return 0;
   const loadFactor = loadType === 'per_hand' ? 2 : 1;
-  const sideFactor = sides === 'single' ? 2 : 1;
+  // Split-side rows ('L' / 'R') are stored individually so sideFactor = 1; unsplit single-side rows multiply by 2.
+  const sideFactor = (sides === 'single' && !setSide) ? 2 : 1;
   return round1(weightKg * reps * loadFactor * sideFactor);
 }
 
@@ -97,14 +96,23 @@ function estimateEpley1Rm(weightKg, reps) {
 function normalizeGangjiWorkout(w) {
   const startedSec = Math.floor((w.startedAt || 0) / 1000);
   const endedSec = Math.floor((w.endedAt || w.startedAt || 0) / 1000);
+  const pausedSec = Math.max(0, Math.floor((w.pausedMs || 0) / 1000));
+  const netDurationSec = Math.max(60, (endedSec - startedSec) - pausedSec);
   const date = shanghaiDateFromMs(w.startedAt || 0);
   const marks = isPlainObject(w.marks) ? w.marks : {};
   const notes = isPlainObject(w.notes) ? w.notes : {};
   let totalVolumeKg = 0;
   let completedSets = 0;
+  let workingSets = 0;
   let totalSets = 0;
 
-  const exercises = (w.moves || []).map((m, idx) => {
+  // Gangji v2 stores completed sets from swapped/removed exercises in `kept[]` alongside `moves[]`.
+  const allGroups = [
+    ...(Array.isArray(w.moves) ? w.moves : []),
+    ...(Array.isArray(w.kept) ? w.kept : []),
+  ];
+
+  const exercises = allGroups.map((m, idx) => {
     const log = m.log || 'weight_reps';
     const load = m.load || 'total';
     const sides = m.sides || 'both';
@@ -116,14 +124,23 @@ function normalizeGangjiWorkout(w) {
       const reps = isTimed ? null : (Number(row[2]) || 0);
       const durationSec = isTimed ? (Number(row[2]) || 0) : null;
       const done = Number(row[3]) === 1;
+      const setType = mark.t || 'normal';
+      const setSide = mark.side || null;
       totalSets++;
-      if (done) completedSets++;
-      const vol = done && reps ? computeVolumeKg(weightKg, reps, load, sides) : 0;
+      if (done) {
+        completedSets++;
+        if (setType !== 'warmup') workingSets++;
+      }
+      // Gangji 0.3.4+ rule: completed warm-up sets count toward volume, excluded from working sets & PRs.
+      const vol = done && reps && log !== 'assisted_reps' && log !== 'reps'
+        ? computeVolumeKg(weightKg, reps, load, sides, setSide)
+        : 0;
       totalVolumeKg += vol;
-      // Optional per-set timestamps (supported if recorded by newer fitness app versions)
       const setStartSec = parseIsoOrEpochSec(mark.startedAt ?? mark.startAt ?? mark.start);
       const setEndSec = parseIsoOrEpochSec(mark.endedAt ?? mark.completedAt ?? mark.at ?? mark.end);
-      const restSec = Number.isFinite(Number(mark.restSeconds ?? m.rest)) ? Number(mark.restSeconds ?? m.rest) : (w.restSeconds || 90);
+      const restSec = Number.isFinite(Number(mark.rest ?? mark.restSeconds ?? m.rest))
+        ? Number(mark.rest ?? mark.restSeconds ?? m.rest)
+        : (w.restSeconds || 90);
       return {
         setId,
         setNumber: sIdx + 1,
@@ -131,9 +148,9 @@ function normalizeGangjiWorkout(w) {
         reps,
         durationSec,
         distanceMeters: Number.isFinite(Number(mark.d)) ? Number(mark.d) : null,
-        side: mark.side || null,
+        side: setSide,
         done,
-        setType: mark.t || 'normal',
+        setType,
         rpe: Number.isFinite(Number(mark.rpe)) ? Number(mark.rpe) : null,
         volumeKg: vol,
         startedAtSec: setStartSec,
@@ -162,12 +179,15 @@ function normalizeGangjiWorkout(w) {
     sportType: 'strength_training',
     startedAtSec: startedSec,
     endedAtSec: endedSec,
+    pausedMinutes: Math.round(pausedSec / 60),
     startedLocal: shanghaiDateTimeFromMs(startedSec * 1000),
     endedLocal: shanghaiDateTimeFromMs(endedSec * 1000),
-    durationMinutes: Math.max(1, Math.round((endedSec - startedSec) / 60)),
+    durationMinutes: Math.max(1, Math.round(netDurationSec / 60)),
     totalVolumeKg: round1(totalVolumeKg),
     completedSets,
+    workingSets,
     totalSets,
+    sessionNote: typeof notes._session === 'string' && notes._session.trim() ? notes._session.trim() : null,
     exercises,
     miCaloriesKcal: null,
     miAvgHr: null,
@@ -181,15 +201,20 @@ function normalizeHubWorkout(w) {
   const date = w.date || shanghaiDateFromMs(startedSec * 1000);
   let totalVolumeKg = 0;
   let completedSets = 0;
+  let workingSets = 0;
   let totalSets = 0;
   const exercises = (w.exercises || []).map((ex, idx) => {
     const sets = (ex.sets || []).map((s, sIdx) => {
       const done = s.done !== false;
+      const setType = s.setType || 'normal';
       totalSets++;
-      if (done) completedSets++;
+      if (done) {
+        completedSets++;
+        if (setType !== 'warmup') workingSets++;
+      }
       const weightKg = Number(s.weightKg ?? s.weight ?? 0);
       const reps = s.reps != null ? Number(s.reps) : null;
-      const vol = done && reps ? computeVolumeKg(weightKg, reps, ex.load || 'total', ex.sides || 'both') : 0;
+      const vol = done && reps ? computeVolumeKg(weightKg, reps, ex.load || 'total', ex.sides || 'both', s.side || null) : 0;
       totalVolumeKg += vol;
       return {
         setId: s.setId ?? (sIdx + 1),
@@ -200,7 +225,7 @@ function normalizeHubWorkout(w) {
         distanceMeters: s.distanceMeters ?? null,
         side: s.side ?? null,
         done,
-        setType: s.setType || 'normal',
+        setType,
         rpe: s.rpe ?? null,
         volumeKg: vol,
         startedAtSec: parseIsoOrEpochSec(s.startedAt ?? s.startedAtSec),
@@ -234,7 +259,9 @@ function normalizeHubWorkout(w) {
     durationMinutes: Math.max(1, Math.round((endedSec - startedSec) / 60)),
     totalVolumeKg: round1(totalVolumeKg),
     completedSets,
+    workingSets,
     totalSets,
+    sessionNote: w.sessionNote || null,
     exercises,
     miCaloriesKcal: w.caloriesKcal ?? null,
     miAvgHr: w.avgHr ?? null,
@@ -253,7 +280,7 @@ function buildUnifiedWorkouts(healthData, gangjiData, hrIndex) {
   }
   for (const w of healthData?.workouts || []) {
     const nw = normalizeHubWorkout(w);
-    if (!structured.some(s => s.sessionId === nw.sessionId)) {
+    if (!structured.some(s => s.sessionId === nw.sessionId || s.id === nw.id)) {
       structured.push(nw);
     }
   }
@@ -263,7 +290,6 @@ function buildUnifiedWorkouts(healthData, gangjiData, hrIndex) {
     for (const mw of d.miWorkouts || []) {
       const mStart = parseIsoOrEpochSec(mw.startEpochSec ?? mw.startTime) || 0;
       const mEnd = parseIsoOrEpochSec(mw.endEpochSec ?? mw.endTime) || mStart;
-      // Check if this Mi Watch workout overlaps a structured Gangji/Hub workout
       const match = structured.find(s => intervalsOverlap(s.startedAtSec, s.endedAtSec, mStart, mEnd, 600));
       if (match) {
         if (mw.caloriesKcal != null) match.miCaloriesKcal = round1(Number(mw.caloriesKcal));
@@ -285,6 +311,7 @@ function buildUnifiedWorkouts(healthData, gangjiData, hrIndex) {
           durationMinutes: Math.max(1, Math.round((mEnd - mStart) / 60)),
           totalVolumeKg: 0,
           completedSets: 0,
+          workingSets: 0,
           totalSets: 0,
           exercises: [],
           miCaloriesKcal: mw.caloriesKcal != null ? round1(Number(mw.caloriesKcal)) : null,
@@ -305,6 +332,49 @@ function buildUnifiedWorkouts(healthData, gangjiData, hrIndex) {
   return all;
 }
 
+function extractBodyComposition(healthData, gangjiData) {
+  const byDate = new Map();
+  const ensure = day => {
+    if (!byDate.has(day)) byDate.set(day, { date: day, sources: [] });
+    return byDate.get(day);
+  };
+  for (const d of healthData?.days || []) {
+    if (!d?.date || d.weightKg == null) continue;
+    const row = ensure(d.date);
+    row.miWeightKg = round1(Number(d.weightKg));
+    if (row.weightKg == null) row.weightKg = row.miWeightKg;
+    if (!row.sources.includes('mi_fitness')) row.sources.push('mi_fitness');
+  }
+  for (const m of gangjiData?.personal?.measurements || []) {
+    if (!m?.day || !isValidDateStr(m.day)) continue;
+    const row = ensure(m.day);
+    if (m.height > 0) row.heightCm = round1(Number(m.height));
+    if (m.weight > 0) {
+      row.gangjiWeightKg = round1(Number(m.weight));
+      row.weightKg = row.gangjiWeightKg;
+    }
+    if (m.bodyFat > 0) row.bodyFatPct = round1(Number(m.bodyFat));
+    if (m.skeletalMuscle > 0) row.skeletalMuscleKg = round1(Number(m.skeletalMuscle));
+    if (m.chest > 0) row.chestCm = round1(Number(m.chest));
+    if (m.waist > 0) row.waistCm = round1(Number(m.waist));
+    if (m.hip > 0) row.hipCm = round1(Number(m.hip));
+    if (m.arm > 0) row.armCm = round1(Number(m.arm));
+    if (m.thigh > 0) row.thighCm = round1(Number(m.thigh));
+    if (!row.sources.includes('gangji')) row.sources.push('gangji');
+  }
+  const records = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+  const latest = {};
+  for (const key of ['heightCm', 'weightKg', 'bodyFatPct', 'skeletalMuscleKg', 'chestCm', 'waistCm', 'hipCm', 'armCm', 'thighCm']) {
+    for (let i = records.length - 1; i >= 0; i--) {
+      if (records[i][key] != null) {
+        latest[key] = { value: records[i][key], date: records[i].date };
+        break;
+      }
+    }
+  }
+  return { count: records.length, latest, records };
+}
+
 function matchExerciseHeartRate(workout, hrIndex) {
   const sessionSamples = sliceHr(hrIndex, workout.startedAtSec - 60, workout.endedAtSec + 180);
   const sessionSummary = summarizeHr(sessionSamples);
@@ -322,6 +392,7 @@ function matchExerciseHeartRate(workout, hrIndex) {
           weightKg: s.weightKg,
           reps: s.reps,
           done: s.done,
+          setType: s.setType,
           rpe: s.rpe,
           matchMode: 'no_set_timestamp',
           peakHr: null,
@@ -344,6 +415,7 @@ function matchExerciseHeartRate(workout, hrIndex) {
         weightKg: s.weightKg,
         reps: s.reps,
         done: s.done,
+        setType: s.setType,
         rpe: s.rpe,
         startedLocal: shanghaiTimeFromMs(winStart * 1000),
         endedLocal: shanghaiTimeFromMs(winEnd * 1000),
@@ -359,7 +431,6 @@ function matchExerciseHeartRate(workout, hrIndex) {
     return { name: ex.name, key: ex.key, sets };
   });
 
-  // Downsample session timeline into 2-minute buckets if very long
   const timeline = sessionSamples.map(s => ({
     time: shanghaiTimeFromMs(s.ts * 1000),
     epochSec: s.ts,
@@ -379,7 +450,7 @@ function matchExerciseHeartRate(workout, hrIndex) {
     miReportedMaxHr: workout.miMaxHr,
     precisionNote: exactSetMatches > 0
       ? `已按每组时间戳精确匹配 ${exactSetMatches}/${totalDoneSets} 组心率。`
-      : '该次训练未记录单组起止时间戳，已返回完整训练窗口的小米手表连续心率曲线（建议在健身软件中开启/记录每组开始与完成时间戳以获得组间恢复心率）。',
+      : '该次训练未记录单组起止时间戳，已返回完整训练窗口的小米手表连续心率曲线（建议在健身软件中记录单组完成时间戳以获得组间心率回落）。',
     exercises,
     sessionTimeline: timeline,
   };

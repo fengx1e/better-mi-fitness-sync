@@ -217,14 +217,15 @@ fun SyncHubTabScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text(if (hubState.busyAction != null) "上传中..." else "立即上传快照")
+                            Text(if (hubState.busyAction != null) "同步中..." else "上传小米数据")
                         }
                         OutlinedButton(
-                            onClick = onOpenSiteHubConfig,
+                            onClick = siteHubViewModel::pullGangjiNow,
+                            enabled = hubState.busyAction == null,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("管理密钥与配置")
+                            Text("拉取来硬的数据")
                         }
                     }
                 }

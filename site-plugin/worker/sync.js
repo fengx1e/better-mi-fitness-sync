@@ -219,6 +219,22 @@ async function handleHubApi(request, db, endpoint) {
       });
     }
 
+    if (endpoint === 'hub-gangji-export') {
+      if (request.method !== 'GET') return syncFailure('method_not_allowed');
+      const gangjiSnap = await loadSnapshot(db, 'gangji');
+      if (!gangjiSnap) {
+        return json({ ok: true, timeZone: 'Asia/Shanghai', hasData: false, exportedAt: null, receivedAt: null, backup: null });
+      }
+      return json({
+        ok: true,
+        timeZone: 'Asia/Shanghai',
+        hasData: true,
+        exportedAt: gangjiSnap.exportedAt,
+        receivedAt: gangjiSnap.receivedAt,
+        backup: gangjiSnap.data,
+      });
+    }
+
     // Gangji CloudSync wire-compatible endpoints (/gangji/v1/*)
     if (endpoint === 'gangji-status') {
       if (request.method !== 'GET') return syncFailure('method_not_allowed');

@@ -100,15 +100,62 @@ data class HubFitnessWorkout(
     val sportType: String = "strength_training",
     val startedAtSec: Long,
     val endedAtSec: Long,
+    val pausedMinutes: Int = 0,
     val totalVolumeKg: Double = 0.0,
     val completedSets: Int = 0,
+    val workingSets: Int = 0,
+    val sessionNote: String? = null,
     val exercises: List<HubExercise> = emptyList(),
+)
+
+/**
+ * 9-metric daily body composition & circumferences imported from Gangji (`personal.measurements[]`).
+ */
+@Serializable
+data class HubBodyMeasurement(
+    val date: String,
+    val heightCm: Double? = null,
+    val weightKg: Double? = null,
+    val bodyFatPct: Double? = null,
+    val skeletalMuscleKg: Double? = null,
+    val chestCm: Double? = null,
+    val waistCm: Double? = null,
+    val hipCm: Double? = null,
+    val armCm: Double? = null,
+    val thighCm: Double? = null,
+)
+
+@Serializable
+data class HubTrainingPlan(
+    val ref: Long = 0L,
+    val name: String,
+    val restSeconds: Int = 90,
+    val moveCount: Int = 0,
+    val moveNames: List<String> = emptyList(),
+    val hasCycle: Boolean = false,
+)
+
+/**
+ * Snapshot metadata & companion records imported from Gangji v2 (`exerciseIds = 2, planRevision = 2`).
+ */
+@Serializable
+data class HubGangjiMeta(
+    val exerciseIdsVersion: Int = 2,
+    val planRevision: Int = 2,
+    val exportedAtMs: Long = 0L,
+    val activeGymName: String? = null,
+    val scheduleMethod: String? = null,
+    val fixedWeekPlanRefs: List<Long> = emptyList(),
+    val rotateOrderPlanRefs: List<Long> = emptyList(),
+    val scheduleExceptions: Map<String, Long> = emptyMap(),
+    val plans: List<HubTrainingPlan> = emptyList(),
+    val bodyMeasurements: List<HubBodyMeasurement> = emptyList(),
 )
 
 @Serializable
 data class HubSourceInfo(
     val app: String = "better-mi-fitness-sync",
-    val appVersion: String = "2.0.0",
+    val appVersion: String = "2.2.0",
     val miRegion: String = "cn",
 )
 
@@ -130,6 +177,9 @@ data class HubLocalStats(
     val latestDate: String? = null,
     val totalHrSamples: Int = 0,
     val fitnessWorkoutsCount: Int = 0,
+    val bodyMeasurementsCount: Int = 0,
+    val plansCount: Int = 0,
+    val activeGymName: String? = null,
 )
 
 data class HubSiteConfigStatus(
@@ -153,6 +203,20 @@ data class SiteSyncResult(
     val remoteGangjiWorkouts: Int? = null,
 )
 
+data class GangjiPullResult(
+    val success: Boolean,
+    val httpCode: Int = 0,
+    val hasData: Boolean = false,
+    val backupJson: String? = null,
+    val message: String = "",
+)
+
+data class GangjiImportSummary(
+    val workoutsImported: Int,
+    val bodyMeasurementsImported: Int,
+    val plansImported: Int,
+)
+
 data class HubWorkoutHrPreview(
     val workoutId: String,
     val date: String,
@@ -160,9 +224,12 @@ data class HubWorkoutHrPreview(
     val source: String,
     val durationMinutes: Int,
     val totalVolumeKg: Double,
+    val workingSets: Int = 0,
     val matchedHrSamples: Int,
     val avgHr: Int?,
     val maxHr: Int?,
     val sameDaySleepMinutes: Int?,
     val sameDayRhr: Int?,
+    val exerciseSummaries: List<String> = emptyList(),
+    val sessionNote: String? = null,
 )

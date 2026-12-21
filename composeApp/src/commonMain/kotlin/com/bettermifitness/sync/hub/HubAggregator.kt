@@ -9,6 +9,7 @@ import com.bettermifitness.sync.data.api.SpO2Sample
 import com.bettermifitness.sync.data.api.StepsRecord
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
+import com.bettermifitness.sync.diagnostic.DiagnosticAnalyzer
 import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import kotlin.math.roundToInt
@@ -26,8 +27,9 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * Aggregates normalized Mi Fitness sync data into Beijing-time daily records for
- * [HubLocalStore], imports Gangji backups, computes local Workout × HR previews,
- * and serializes upload payloads for `site-plugin` (`PUT /hub/v1/health`).
+ * [HubLocalStore], imports full Gangji (`gangji-backup` v2, exerciseIds=2, planRevision=2)
+ * workouts/body-measurements/plans/schedule, pulls Gangji snapshots from the shared Private Site,
+ * computes local Workout × HR previews, and serializes upload payloads for `site-plugin`.
  */
 class HubAggregator(
     private val localStore: HubLocalStore,
@@ -212,35 +214,132 @@ class HubAggregator(
     }
 
     /**
-     * Parses a Gangji (`gangji-backup` v1/v2) JSON export and imports its strength workouts
-     * into [HubLocalStore] so they can be fused with Mi Watch heart rate locally and uploaded.
+     * Parses a Gangji (`gangji-backup` v1/v2, exerciseIds=2, planRevision=2) JSON snapshot and
+     * imports strength workouts (including `kept[]` and `pausedMs`), 9-metric body measurements,
+     * training plans (`templates[]`), and optional `trainingSettings` (gyms & schedule) into [HubLocalStore].
      */
-    suspend fun importGangjiBackupJson(rawJson: String): Int {
+    suspend fun importGangjiBackupJson(rawJson: String): GangjiImportSummary {
         val root = json.parseToJsonElement(rawJson).jsonObject
         require(root["format"]?.jsonPrimitive?.content == "gangji-backup") {
-            "不是有效的杠迹备份文件（format != gangji-backup）"
+            "不是有效的来硬的/杠迹备份文件（format != gangji-backup）"
         }
         val history = root["history"]?.jsonArray ?: JsonArray(emptyList())
-        val parsed = history.mapNotNull { elem -> parseGangjiWorkout(elem.jsonObject) }
-        if (parsed.isNotEmpty()) {
-            localStore.upsertWorkouts(parsed)
+        val parsedWorkouts = history.mapNotNull { elem ->
+            (elem as? JsonObject)?.let { parseGangjiWorkout(it) }
         }
-        return parsed.size
+        if (parsedWorkouts.isNotEmpty()) {
+            localStore.upsertWorkouts(parsedWorkouts)
+        }
+
+        val appObj = root["app"] as? JsonObject
+        val personalObj = root["personal"] as? JsonObject
+        val templatesArr = root["templates"] as? JsonArray
+        val plans = templatesArr.orEmpty().mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val name = obj["name"]?.jsonPrimitive?.content?.trim().orEmpty()
+            if (name.isEmpty()) return@mapNotNull null
+            val movesArr = obj["moves"] as? JsonArray
+            HubTrainingPlan(
+                ref = obj["ref"]?.jsonPrimitive?.longOrNull ?: obj["id"]?.jsonPrimitive?.longOrNull ?: 0L,
+                name = name,
+                restSeconds = obj["restSeconds"]?.jsonPrimitive?.intOrNull ?: 90,
+                moveCount = movesArr?.size ?: 0,
+                moveNames = movesArr.orEmpty().mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.content },
+                hasCycle = obj["cycle"] != null,
+            )
+        }
+
+        val measurements = (personalObj?.get("measurements") as? JsonArray).orEmpty().mapNotNull { el ->
+            val m = el as? JsonObject ?: return@mapNotNull null
+            val day = m["day"]?.jsonPrimitive?.content?.takeIf { it.length == 10 } ?: return@mapNotNull null
+            HubBodyMeasurement(
+                date = day,
+                heightCm = m["height"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+                weightKg = m["weight"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+                bodyFatPct = m["bodyFat"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+                skeletalMuscleKg = m["skeletalMuscle"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+                chestCm = m["chest"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+                waistCm = m["waist"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+                hipCm = m["hip"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+                armCm = m["arm"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+                thighCm = m["thigh"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 },
+            )
+        }.sortedBy { it.date }
+
+        val trainingSettings = personalObj?.get("trainingSettings") as? JsonObject
+        val gymsObj = (trainingSettings?.get("gyms") ?: personalObj?.get("gyms")) as? JsonObject
+        val activeGymId = gymsObj?.get("active")?.jsonPrimitive?.content
+        val activeGymName = (gymsObj?.get("items") as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .firstOrNull { it["id"]?.jsonPrimitive?.content == activeGymId }
+            ?.get("name")?.jsonPrimitive?.content
+
+        val scheduleObj = trainingSettings?.get("schedule") as? JsonObject
+        val scheduleMethod = scheduleObj?.get("method")?.jsonPrimitive?.content
+        val fixedWeek = (scheduleObj?.get("week") as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.longOrNull }
+        val rotateOrder = (scheduleObj?.get("order") as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.longOrNull }
+        val exceptions = (scheduleObj?.get("exceptions") as? JsonObject)?.entries?.mapNotNull { (k, v) ->
+            v.jsonPrimitive.longOrNull?.let { k to it }
+        }?.toMap().orEmpty()
+
+        localStore.saveGangjiMeta(
+            HubGangjiMeta(
+                exerciseIdsVersion = appObj?.get("exerciseIds")?.jsonPrimitive?.intOrNull ?: 1,
+                planRevision = appObj?.get("planRevision")?.jsonPrimitive?.intOrNull ?: 1,
+                exportedAtMs = root["exportedAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+                activeGymName = activeGymName,
+                scheduleMethod = scheduleMethod,
+                fixedWeekPlanRefs = fixedWeek,
+                rotateOrderPlanRefs = rotateOrder,
+                scheduleExceptions = exceptions,
+                plans = plans,
+                bodyMeasurements = measurements,
+            ),
+        )
+
+        return GangjiImportSummary(
+            workoutsImported = parsedWorkouts.size,
+            bodyMeasurementsImported = measurements.size,
+            plansImported = plans.size,
+        )
+    }
+
+    /**
+     * Pulls the latest Gangji v2 backup directly from the shared Super Unified Private Site
+     * (`GET /hub/v1/gangji/export`) and imports it into [HubLocalStore].
+     */
+    suspend fun pullAndImportGangjiFromSite(): Result<GangjiImportSummary> {
+        val pull = siteSync.pullGangjiBackup()
+        if (!pull.success) {
+            return Result.failure(IllegalStateException(pull.message.ifBlank { "拉取来硬的数据失败" }))
+        }
+        val raw = pull.backupJson
+        if (!pull.hasData || raw.isNullOrBlank()) {
+            return Result.success(GangjiImportSummary(0, 0, 0))
+        }
+        return runCatching { importGangjiBackupJson(raw) }
     }
 
     private fun parseGangjiWorkout(obj: JsonObject): HubFitnessWorkout? {
         val session = obj["session"]?.jsonPrimitive?.content ?: return null
         val startedMs = obj["startedAt"]?.jsonPrimitive?.longOrNull ?: return null
         val endedMs = obj["endedAt"]?.jsonPrimitive?.longOrNull ?: startedMs
+        val pausedMs = (obj["pausedMs"]?.jsonPrimitive?.longOrNull ?: 0L).coerceAtLeast(0L)
         val startedSec = startedMs / 1000L
         val endedSec = endedMs / 1000L
         val date = DiagnosticPlatform.epochToLocalDate(startedSec)
-        val marks = obj["marks"]?.jsonObject
-        val notes = obj["notes"]?.jsonObject
+        val marks = obj["marks"] as? JsonObject
+        val notes = obj["notes"] as? JsonObject
         var totalVol = 0.0
         var completed = 0
+        var working = 0
 
-        val moves = obj["moves"]?.jsonArray.orEmpty().mapNotNull { mEl ->
+        val allGroups = buildList {
+            (obj["moves"] as? JsonArray)?.forEach { add(it) }
+            (obj["kept"] as? JsonArray)?.forEach { add(it) }
+        }
+
+        val moves = allGroups.mapNotNull { mEl ->
             val mObj = mEl as? JsonObject ?: return@mapNotNull null
             val key = mObj["key"]?.jsonPrimitive?.content.orEmpty()
             val name = mObj["name"]?.jsonPrimitive?.content ?: "未命名动作"
@@ -248,7 +347,7 @@ class HubAggregator(
             val load = mObj["load"]?.jsonPrimitive?.content ?: "total"
             val sides = mObj["sides"]?.jsonPrimitive?.content ?: "both"
             val isTimed = log in setOf("time", "weight_time", "distance_time")
-            val sets = mObj["sets"]?.jsonArray.orEmpty().mapIndexedNotNull { idx, rowEl ->
+            val sets = (mObj["sets"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, rowEl ->
                 val row = rowEl as? JsonArray ?: return@mapIndexedNotNull null
                 if (row.size < 4) return@mapIndexedNotNull null
                 val setId = row[0].jsonPrimitive.intOrNull ?: (idx + 1)
@@ -256,11 +355,14 @@ class HubAggregator(
                 val col2 = row[2].jsonPrimitive.intOrNull ?: 0
                 val done = (row[3].jsonPrimitive.intOrNull ?: 0) == 1
                 val mark = marks?.get(setId.toString()) as? JsonObject
+                val setType = mark?.get("t")?.jsonPrimitive?.content ?: "normal"
+                val setSide = mark?.get("side")?.jsonPrimitive?.content
                 if (done) {
                     completed++
-                    if (!isTimed && weightKg > 0 && col2 > 0) {
+                    if (setType != "warmup") working++
+                    if (!isTimed && log != "assisted_reps" && log != "reps" && weightKg > 0 && col2 > 0) {
                         val lf = if (load == "per_hand") 2.0 else 1.0
-                        val sf = if (sides == "single") 2.0 else 1.0
+                        val sf = if (sides == "single" && setSide == null) 2.0 else 1.0
                         totalVol += weightKg * col2 * lf * sf
                     }
                 }
@@ -271,14 +373,16 @@ class HubAggregator(
                     reps = if (isTimed) null else col2,
                     durationSec = if (isTimed) col2 else null,
                     distanceMeters = mark?.get("d")?.jsonPrimitive?.intOrNull,
-                    side = mark?.get("side")?.jsonPrimitive?.content,
+                    side = setSide,
                     done = done,
-                    setType = mark?.get("t")?.jsonPrimitive?.content ?: "normal",
+                    setType = setType,
                     rpe = mark?.get("rpe")?.jsonPrimitive?.doubleOrNull,
                     startedAtSec = mark?.get("startedAt")?.jsonPrimitive?.longOrNull?.let { if (it > 1e12) it / 1000L else it },
                     endedAtSec = (mark?.get("endedAt") ?: mark?.get("completedAt") ?: mark?.get("at"))
                         ?.jsonPrimitive?.longOrNull?.let { if (it > 1e12) it / 1000L else it },
-                    restSeconds = mark?.get("restSeconds")?.jsonPrimitive?.intOrNull ?: 90,
+                    restSeconds = mark?.get("rest")?.jsonPrimitive?.intOrNull
+                        ?: mark?.get("restSeconds")?.jsonPrimitive?.intOrNull
+                        ?: 90,
                 )
             }
             HubExercise(
@@ -292,6 +396,8 @@ class HubAggregator(
             )
         }
 
+        val sessionNote = notes?.get("_session")?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+
         return HubFitnessWorkout(
             id = "gangji:$session",
             source = "gangji",
@@ -299,10 +405,34 @@ class HubAggregator(
             name = obj["name"]?.jsonPrimitive?.content ?: "力量训练",
             startedAtSec = startedSec,
             endedAtSec = endedSec,
+            pausedMinutes = (pausedMs / 60_000L).toInt(),
             totalVolumeKg = (totalVol * 10.0).roundToInt() / 10.0,
             completedSets = completed,
+            workingSets = working,
+            sessionNote = sessionNote,
             exercises = moves,
         )
+    }
+
+    /**
+     * Resolves the scheduled Gangji training plan for a given YYYY-MM-DD date from `personal.trainingSettings.schedule`.
+     * Uses Zeller's congruence (Sunday = 0 .. Saturday = 6) matching Gangji's fixed week layout.
+     */
+    fun resolveScheduledPlan(date: String, meta: HubGangjiMeta?): HubTrainingPlan? {
+        if (meta == null || meta.plans.isEmpty()) return null
+        val byRef = meta.plans.associateBy { it.ref }
+        meta.scheduleExceptions[date]?.let { overrideRef ->
+            return if (overrideRef == 0L) null else byRef[overrideRef]
+        }
+        if (meta.scheduleMethod == "fixed" && meta.fixedWeekPlanRefs.size == 7) {
+            val dow = dayOfWeekSundayZero(date) ?: return null
+            val ref = meta.fixedWeekPlanRefs[dow]
+            return if (ref == 0L) null else byRef[ref]
+        }
+        if (meta.scheduleMethod == "rotate" && meta.rotateOrderPlanRefs.isNotEmpty()) {
+            return byRef[meta.rotateOrderPlanRefs.first()]
+        }
+        return null
     }
 
     suspend fun buildUploadPayload(merge: Boolean = true): HubHealthUploadPayload {
@@ -332,7 +462,10 @@ class HubAggregator(
         if (!status.enabled || !status.autoUploadAfterSync || !status.hasGatewayToken || !status.hasUploadKey) {
             return null
         }
-        return uploadToSiteNow(merge = true)
+        val up = uploadToSiteNow(merge = true)
+        // Also opportunistically refresh Gangji snapshot from the shared Super Unified Site
+        runCatching { pullAndImportGangjiFromSite() }
+        return up
     }
 
     suspend fun buildLocalWorkoutHrPreviews(limit: Int = 15): List<HubWorkoutHrPreview> {
@@ -366,18 +499,34 @@ class HubAggregator(
         return miWorkoutsFallback.map { w ->
             val matched = allHr.filter { (ts, _) -> ts in (w.startedAtSec - 60L)..(w.endedAtSec + 120L) }
             val day = daysByDate[w.date]
+            val netDurMin = (((w.endedAtSec - w.startedAtSec) / 60L).toInt() - w.pausedMinutes).coerceAtLeast(1)
+            val exSummaries = w.exercises.take(5).map { ex ->
+                val doneSets = ex.sets.filter { it.done }
+                val workingOnly = doneSets.filter { it.setType != "warmup" }.ifEmpty { doneSets }
+                val topSet = workingOnly.maxByOrNull { it.weightKg }
+                val topDesc = when {
+                    topSet == null -> "${ex.sets.size}组"
+                    topSet.durationSec != null -> "${topSet.durationSec}s × ${doneSets.size}组"
+                    topSet.weightKg > 0 -> "${DiagnosticAnalyzer.formatDouble1(topSet.weightKg)}kg×${topSet.reps ?: 0} (${doneSets.size}组)"
+                    else -> "${topSet.reps ?: 0}次 × ${doneSets.size}组"
+                }
+                "${ex.name} · $topDesc"
+            }
             HubWorkoutHrPreview(
                 workoutId = w.id,
                 date = w.date,
                 name = w.name,
                 source = w.source,
-                durationMinutes = ((w.endedAtSec - w.startedAtSec) / 60L).toInt().coerceAtLeast(1),
+                durationMinutes = netDurMin,
                 totalVolumeKg = w.totalVolumeKg,
+                workingSets = w.workingSets.takeIf { it > 0 } ?: w.completedSets,
                 matchedHrSamples = matched.size,
                 avgHr = matched.takeIf { it.isNotEmpty() }?.map { it.second }?.average()?.roundToInt(),
                 maxHr = matched.maxOfOrNull { it.second },
                 sameDaySleepMinutes = day?.sleep?.totalMinutes,
                 sameDayRhr = day?.restingHeartRateBpm,
+                exerciseSummaries = exSummaries,
+                sessionNote = w.sessionNote,
             )
         }
     }
@@ -385,5 +534,16 @@ class HubAggregator(
     suspend fun exportLocalHubJson(): String {
         val payload = buildUploadPayload(merge = false)
         return json.encodeToString(payload)
+    }
+
+    private fun dayOfWeekSundayZero(date: String): Int? {
+        val parts = date.split("-")
+        if (parts.size != 3) return null
+        var y = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val d = parts[2].toIntOrNull() ?: return null
+        val t = intArrayOf(0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)
+        if (m < 3) y -= 1
+        return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7
     }
 }

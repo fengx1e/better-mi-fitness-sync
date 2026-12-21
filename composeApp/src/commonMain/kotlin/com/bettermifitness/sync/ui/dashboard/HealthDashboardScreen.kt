@@ -40,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettermifitness.sync.diagnostic.DiagnosticAnalyzer
 import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
+import com.bettermifitness.sync.hub.HubBodyMeasurement
 import com.bettermifitness.sync.hub.HubDayRecord
+import com.bettermifitness.sync.hub.HubTrainingPlan
 import com.bettermifitness.sync.hub.HubWorkoutHrPreview
 import com.bettermifitness.sync.ui.components.ActivityRingsCanvas
 import com.bettermifitness.sync.ui.components.GlassMetricBadge
@@ -106,6 +108,14 @@ fun HealthDashboardScreen(
             }
         }
 
+        if (state.scheduledPlan != null) {
+            ScheduledPlanGlassCard(
+                plan = state.scheduledPlan!!,
+                gymName = state.activeGymName,
+                onOpenSiteHub = onOpenSiteHub,
+            )
+        }
+
         val day = state.dayRecord
         if (day == null) {
             EmptyDayGlassCard(
@@ -135,8 +145,13 @@ fun HealthDashboardScreen(
             )
         }
 
+        if (state.latestBodyMeasurement != null) {
+            GlassSectionTitle(title = "体成分与围度", subtitle = "来自「来硬的」同步")
+            BodyCompositionGlassCard(measurement = state.latestBodyMeasurement!!)
+        }
+
         if (state.workoutPreviews.isNotEmpty()) {
-            GlassSectionTitle(title = "训练与心率融合", subtitle = "近期记录")
+            GlassSectionTitle(title = "训练与心率融合", subtitle = "来硬的力量明细 × 小米手表心率")
             WorkoutsFusionGlassCard(
                 previews = state.workoutPreviews,
                 onOpenSiteHub = onOpenSiteHub,
@@ -733,6 +748,136 @@ private fun MiniVitalGlassCard(
 }
 
 @Composable
+private fun ScheduledPlanGlassCard(
+    plan: HubTrainingPlan,
+    gymName: String?,
+    onOpenSiteHub: () -> Unit,
+) {
+    LiquidGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 22.dp,
+        accentColor = HealthPalette.HubEmerald,
+        onClick = onOpenSiteHub,
+        contentPadding = 16.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald, size = 38.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "当日排程 · ${plan.name}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val movePreview = plan.moveNames.take(3).joinToString(" · ")
+                    val subtitle = buildString {
+                        append("${plan.moveCount} 个动作")
+                        if (!gymName.isNullOrBlank()) append(" · $gymName")
+                        if (movePreview.isNotBlank()) append(" · $movePreview")
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (plan.hasCycle) {
+                LiquidGlassPill(selected = true, accentColor = HealthPalette.HubEmerald) {
+                    Text(
+                        text = "周期",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HealthPalette.HubEmerald,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyCompositionGlassCard(measurement: HubBodyMeasurement) {
+    LiquidGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        accentColor = HealthPalette.WeightViolet,
+        contentPadding = 18.dp,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassMetricBadge(icon = AppIcons.MonitorWeight, color = HealthPalette.WeightViolet)
+                    Column {
+                        Text("身体成分与围度", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "最近记录 ${measurement.date}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                measurement.weightKg?.let { w ->
+                    Text(
+                        text = "${DiagnosticAnalyzer.formatDouble1(w)} kg",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = HealthPalette.WeightViolet,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                BodyMetricPill("体脂率", measurement.bodyFatPct?.let { "${DiagnosticAnalyzer.formatDouble1(it)}%" } ?: "--", HealthPalette.CaloriesAmber)
+                BodyMetricPill("骨骼肌", measurement.skeletalMuscleKg?.let { "${DiagnosticAnalyzer.formatDouble1(it)}kg" } ?: "--", HealthPalette.HubEmerald)
+                BodyMetricPill("腰围", measurement.waistCm?.let { "${DiagnosticAnalyzer.formatDouble1(it)}cm" } ?: "--", HealthPalette.Spo2Cyan)
+            }
+
+            val circumferences = listOfNotNull(
+                measurement.chestCm?.let { "胸围 ${DiagnosticAnalyzer.formatDouble1(it)}" },
+                measurement.hipCm?.let { "臀围 ${DiagnosticAnalyzer.formatDouble1(it)}" },
+                measurement.armCm?.let { "臂围 ${DiagnosticAnalyzer.formatDouble1(it)}" },
+                measurement.thighCm?.let { "大腿 ${DiagnosticAnalyzer.formatDouble1(it)}" },
+            )
+            if (circumferences.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                Text(
+                    text = circumferences.joinToString(" cm · ") + " cm",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyMetricPill(label: String, value: String, color: Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+    }
+}
+
+@Composable
 private fun WorkoutsFusionGlassCard(
     previews: List<HubWorkoutHrPreview>,
     onOpenSiteHub: () -> Unit,
@@ -748,47 +893,71 @@ private fun WorkoutsFusionGlassCard(
                 if (idx > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald, size = 34.dp)
-                        Column {
-                            Text(
-                                text = w.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${w.date} · ${w.durationMinutes}分钟" +
-                                    (if (w.totalVolumeKg > 0) " · 容量 ${DiagnosticAnalyzer.formatDouble1(w.totalVolumeKg)} kg" else ""),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald, size = 34.dp)
+                            Column {
+                                Text(
+                                    text = w.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val meta = buildString {
+                                    append("${w.date} · ${w.durationMinutes}分钟")
+                                    if (w.workingSets > 0) append(" · ${w.workingSets}组")
+                                    if (w.totalVolumeKg > 0) append(" · ${DiagnosticAnalyzer.formatDouble1(w.totalVolumeKg)}kg")
+                                }
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (w.avgHr != null) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "${w.avgHr} bpm",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HealthPalette.HeartRose,
+                                )
+                                Text(
+                                    text = "峰值 ${w.maxHr ?: "--"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
-                    if (w.avgHr != null) {
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "${w.avgHr} bpm",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = HealthPalette.HeartRose,
-                            )
-                            Text(
-                                text = "峰值 ${w.maxHr ?: "--"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    if (w.exerciseSummaries.isNotEmpty()) {
+                        Text(
+                            text = w.exerciseSummaries.take(3).joinToString("  |  "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!w.sessionNote.isNullOrBlank()) {
+                        Text(
+                            text = "备注：${w.sessionNote}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HealthPalette.HubEmerald,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
