@@ -53,6 +53,7 @@ fun SiteHubScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val pickLocalBackup = rememberLocalJsonFilePicker(onResult = viewModel::importLocalGangjiBackup)
 
     LaunchedEffect(Unit) {
         viewModel.refreshAll()
@@ -165,7 +166,15 @@ fun SiteHubScreen(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        OutlinedButton(
+                            onClick = pickLocalBackup,
+                            enabled = state.busyAction == null,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        ) {
+                            Text("从本地导入来硬的备份文件")
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = viewModel::exportHubJson,
                                 enabled = state.busyAction == null,

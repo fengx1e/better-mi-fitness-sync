@@ -264,4 +264,15 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
   const bodyRes = await mcpCall('tools/call', { name: 'get_body_composition_overview', arguments: {} });
   assert.equal(bodyRes.result.structuredContent.latest.bodyFatPct.value, 15.8);
   assert.equal(bodyRes.result.structuredContent.latest.skeletalMuscleKg.value, 34.6);
+
+  // 8. Verify Gangji reverse read GET /hub/v1/health/export?from=...&to=...&include_hr=false
+  const revResp = await worker.fetch(new Request('https://hub.example.com/hub/v1/health/export?from=2025-12-07&to=2025-12-07&include_hr=false', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${uploadKey}` },
+  }), env);
+  assert.equal(revResp.status, 200);
+  const revJson = await revResp.json();
+  assert.equal(revJson.days.length, 1);
+  assert.equal(revJson.days[0].restingHeartRateBpm, 54);
+  assert.equal(revJson.days[0].heartRate.samples, undefined);
 });

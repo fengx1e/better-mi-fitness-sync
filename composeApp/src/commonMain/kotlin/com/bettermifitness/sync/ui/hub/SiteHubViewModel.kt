@@ -211,6 +211,39 @@ class SiteHubViewModel(
         }
     }
 
+    fun importLocalGangjiBackup(readResult: Result<String>) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyAction = "正在解析本地来硬的备份文件...", statusBanner = null) }
+            val result = readResult.mapCatching { raw ->
+                aggregator.importGangjiBackupJson(raw)
+            }
+            val stats = localStore.stats()
+            val previews = aggregator.buildLocalWorkoutHrPreviews(limit = 10)
+            result.fold(
+                onSuccess = { summary ->
+                    _uiState.update {
+                        it.copy(
+                            busyAction = null,
+                            localStats = stats,
+                            workoutPreviews = previews,
+                            statusBanner = "已离线导入来硬的备份：${summary.workoutsImported} 次训练 · ${summary.bodyMeasurementsImported} 条体成分 · ${summary.plansImported} 个计划",
+                            statusIsError = false,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        it.copy(
+                            busyAction = null,
+                            statusBanner = e.message ?: "导入本地备份失败",
+                            statusIsError = true,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
     fun exportHubJson() {
         viewModelScope.launch {
             _uiState.update { it.copy(busyAction = "导出本地融合 JSON 中...", statusBanner = null) }
