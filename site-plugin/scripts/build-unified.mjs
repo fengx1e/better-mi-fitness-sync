@@ -20,6 +20,7 @@ function resolveGangjiRoot() {
   if (idx >= 0 && process.argv[idx + 1]) return resolve(process.argv[idx + 1]);
   if (process.env.GANGJI_REPO) return resolve(process.env.GANGJI_REPO);
   const candidates = [
+    'D:/Documents/ChatGPT/.codex/worktrees/health-hub-v1/gangji',
     'D:/Documents/ChatGPT/.codex/worktrees/lyd-standalone/gangji-antigravity',
     'D:/Documents/ChatGPT/health connect/gangji-antigravity',
   ];

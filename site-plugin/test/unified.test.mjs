@@ -134,8 +134,8 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
           },
         ],
         marks: {
-          '1': { t: 'warmup' },
-          '2': { rpe: 8.5 },
+          '1': { t: 'warmup', at: 1765107120000 },
+          '2': { rpe: 8.5, at: 1765108200000 },
         },
         notes: { _session: '状态极佳' },
       },
@@ -204,6 +204,7 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
             [1765107120, 134],
             [1765107600, 152],
             [1765108200, 162],
+            [1765108260, 126],
             [1765109000, 128],
           ],
         },
@@ -256,10 +257,15 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
   assert.equal(ovRes.result.isError, undefined, `get_overview returned error: ${JSON.stringify(ov)}`);
   assert.equal(ov.workouts ?? ov.totalWorkouts ?? ov.totals?.workouts, 1, `unexpected get_overview shape: ${JSON.stringify(ov)}`);
 
-  // 7. Verify Mi Health × Gangji Fusion tool works (get_exercise_heart_rate & get_body_composition_overview)
+  // 7. Verify Mi Health × Gangji Fusion tool works (exact per-set marks[id].at peakHr + 60s recovery!)
   const hrFusion = await mcpCall('tools/call', { name: 'get_exercise_heart_rate', arguments: { date: '2025-12-07' } });
   assert.equal(hrFusion.result.structuredContent.sessionHeartRate.maxBpm, 162);
   assert.equal(hrFusion.result.structuredContent.durationMinutes, 55); // 60m - 5m pausedMs!
+  const set2 = hrFusion.result.structuredContent.exercises[0].sets[1];
+  assert.equal(set2.matchMode, 'exact_set_timestamps');
+  assert.equal(set2.peakHr, 162);
+  assert.equal(set2.postRest60sHr, 126);
+  assert.equal(set2.hrRecoveryDropBpm, 36);
 
   const bodyRes = await mcpCall('tools/call', { name: 'get_body_composition_overview', arguments: {} });
   assert.equal(bodyRes.result.structuredContent.latest.bodyFatPct.value, 15.8);
