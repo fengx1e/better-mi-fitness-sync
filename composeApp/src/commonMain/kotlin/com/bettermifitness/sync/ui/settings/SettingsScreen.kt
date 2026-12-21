@@ -1,8 +1,11 @@
 package com.bettermifitness.sync.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,7 +16,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,7 +30,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,15 +42,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.platform.appVersionLabel
-import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.SyncMetric
+import com.bettermifitness.sync.ui.components.GlassMetricBadge
+import com.bettermifitness.sync.ui.components.HealthPalette
+import com.bettermifitness.sync.ui.components.LiquidGlassBackdrop
+import com.bettermifitness.sync.ui.components.LiquidGlassCard
 import com.bettermifitness.sync.ui.components.StatusBanner
 import com.bettermifitness.sync.ui.components.StatusTone
 import com.bettermifitness.sync.ui.icons.AppIcon
@@ -55,12 +65,21 @@ import com.bettermifitness.sync.ui.icons.AppIcons
 private const val CREDIT_URL = "https://github.com/ilyasaftr"
 
 /**
- * Settings (parity with iOS SettingsView).
- * User-visible chrome uses moko [L10n] (system language SSOT).
+ * Settings / Profile tab ("我的") with Liquid Glass surfaces.
+ * Developer diagnostic & raw comparison entries are cleanly housed inside "关于 (About)".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: () -> Unit = {}) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onBack: () -> Unit = {},
+    onLogout: () -> Unit = {},
+    showBackButton: Boolean = true,
+    bottomPadding: PaddingValues = PaddingValues(bottom = 16.dp),
+    profileName: String? = null,
+    onOpenDebug: () -> Unit = {},
+    onOpenHealthData: () -> Unit = {},
+) {
     val state by viewModel.uiState.collectAsState()
     val healthName = state.healthServiceName.ifBlank { L10n.string(L10n.healthFallback) }
 
@@ -71,37 +90,33 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
         }
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        L10n.string(L10n.settingsTitle),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        AppIcon(AppIcons.ArrowBack, contentDescription = L10n.string(L10n.back))
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    val body: @Composable (Modifier) -> Unit = { contentModifier ->
         Column(
-            modifier = Modifier
+            modifier = contentModifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = BrandSpacing.ScreenHorizontal, vertical = 12.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(horizontal = BrandSpacing.ScreenHorizontal)
+                .verticalScroll(rememberScrollState())
+                .padding(top = 12.dp)
+                .padding(bottomPadding),
             verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section),
         ) {
+            if (!showBackButton) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "我的",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "同步偏好 · 健康指标 · 账号与关于",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AccountHeroGlassCard(profileName = profileName)
+            }
+
             if (state.healthNeedsAction) {
                 StatusBanner(
                     title = state.healthStatusTitle,
@@ -144,16 +159,104 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                     }
                 }
             }
+
             StatusCard(state)
 
             if (state.showShortcutsHelp) {
                 ShortcutsHelpCard()
             }
 
-            AccountCard(onLogout = viewModel::logout)
-            AboutCard()
+            AboutCard(
+                onOpenDebug = onOpenDebug,
+                onOpenHealthData = onOpenHealthData,
+            )
 
-            Spacer(Modifier.height(16.dp))
+            AccountCard(onLogout = viewModel::logout)
+
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    if (showBackButton) {
+        LiquidGlassBackdrop {
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                containerColor = Color.Transparent,
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                L10n.string(L10n.settingsTitle),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        ),
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                AppIcon(AppIcons.ArrowBack, contentDescription = L10n.string(L10n.back))
+                            }
+                        },
+                    )
+                },
+            ) { padding ->
+                body(Modifier.padding(padding))
+            }
+        }
+    } else {
+        body(Modifier.statusBarsPadding())
+    }
+}
+
+@Composable
+private fun AccountHeroGlassCard(profileName: String?) {
+    val displayName = profileName?.trim()?.takeIf { it.isNotEmpty() } ?: L10n.string(L10n.homeAccount)
+    val initial = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+    LiquidGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        accentColor = HealthPalette.Spo2Cyan,
+        contentPadding = 16.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(HealthPalette.StepsCoral, HealthPalette.Spo2Cyan),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "小米运动健康云端 · 会话已连接",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -164,7 +267,7 @@ private fun StatusCard(state: SettingsUiState) {
         StatusRow(label = L10n.string(L10n.settingsLastSync), value = state.lastSyncLabel)
         HorizontalDivider(
             Modifier.padding(start = 14.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         )
         StatusRow(
             label = L10n.string(L10n.settingsLastBackgroundSync),
@@ -178,7 +281,7 @@ private fun StatusRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -190,6 +293,7 @@ private fun StatusRow(label: String, value: String) {
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
@@ -209,8 +313,8 @@ private fun WhatToSyncCard(
             )
             if (index < SyncMetric.entries.lastIndex) {
                 HorizontalDivider(
-                    Modifier.padding(start = 50.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    Modifier.padding(start = 52.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                 )
             }
         }
@@ -262,7 +366,7 @@ private fun AutoSyncCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -280,13 +384,13 @@ private fun AutoSyncCard(
 
         if (state.canTestBgRefresh) {
             HorizontalDivider(
-                Modifier.padding(start = 14.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                Modifier.padding(start = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
             )
             TextButton(
                 onClick = onTestBg,
                 enabled = state.autoSync && !state.bgTestRunning,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(horizontal = 6.dp),
             ) {
                 if (state.bgTestRunning) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -299,7 +403,7 @@ private fun AutoSyncCard(
                     status,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
         }
@@ -313,7 +417,7 @@ private fun ShortcutsHelpCard() {
             L10n.string(L10n.settingsShortcutsHelp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
 }
@@ -344,20 +448,23 @@ private fun AccountCard(onLogout: () -> Unit) {
 }
 
 @Composable
-private fun AboutCard() {
+private fun AboutCard(
+    onOpenDebug: () -> Unit,
+    onOpenHealthData: () -> Unit,
+) {
     val uriHandler = LocalUriHandler.current
     val version = remember { appVersionLabel() }
     SettingsGroup(title = L10n.string(L10n.settingsSectionAbout)) {
         StatusRow(label = L10n.string(L10n.settingsVersion), value = version)
         HorizontalDivider(
-            Modifier.padding(start = 14.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            Modifier.padding(start = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { uriHandler.openUri(CREDIT_URL) }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 13.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -372,6 +479,69 @@ private fun AboutCard() {
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        HorizontalDivider(
+            Modifier.padding(start = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+        AboutNavRow(
+            title = "开发者链路诊断 (Debug)",
+            subtitle = "原始云端 JSON · 步数去重流水线 · 幂等测试与导出",
+            accentColor = HealthPalette.SleepIndigo,
+            icon = AppIcons.Tune,
+            onClick = onOpenDebug,
+        )
+        HorizontalDivider(
+            Modifier.padding(start = 52.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+        AboutNavRow(
+            title = "多阶段原始数据对照",
+            subtitle = "小米云端读取 / 转换聚合 / Health Connect 回读",
+            accentColor = HealthPalette.Spo2Cyan,
+            icon = AppIcons.MonitorHeart,
+            onClick = onOpenHealthData,
+        )
+    }
+}
+
+@Composable
+private fun AboutNavRow(
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    icon: org.jetbrains.compose.resources.DrawableResource,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlassMetricBadge(icon = icon, color = accentColor, size = 32.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AppIcon(
+            icon = AppIcons.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -389,12 +559,12 @@ private fun SettingsGroup(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp),
+            modifier = Modifier.padding(start = 6.dp),
         )
-        Surface(
+        LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = BrandShapes.Card,
-            color = MaterialTheme.colorScheme.surface,
+            cornerRadius = 22.dp,
+            contentPadding = 0.dp,
         ) {
             Column {
                 content()
@@ -405,22 +575,29 @@ private fun SettingsGroup(
 
 @Composable
 private fun MetricRow(metric: SyncMetric, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    val accent = when (metric.key) {
+        "steps" -> HealthPalette.StepsCoral
+        "active_calories" -> HealthPalette.CaloriesAmber
+        "distance" -> HealthPalette.DistanceMint
+        "sleep" -> HealthPalette.SleepIndigo
+        "heart_rate", "resting_heart_rate" -> HealthPalette.HeartRose
+        "spo2" -> HealthPalette.Spo2Cyan
+        "weight" -> HealthPalette.WeightViolet
+        "workouts" -> HealthPalette.HubEmerald
+        else -> MaterialTheme.colorScheme.primary
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AppIcon(
             AppIcons.forMetric(metric.key),
             contentDescription = null,
-            tint = if (enabled) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            tint = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp),
         )
         Text(

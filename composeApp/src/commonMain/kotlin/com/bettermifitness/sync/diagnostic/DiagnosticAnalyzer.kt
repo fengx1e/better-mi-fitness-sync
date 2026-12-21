@@ -473,4 +473,11 @@ object DiagnosticAnalyzer {
         val frac = kotlin.math.abs(rounded % 10L)
         return "$whole.$frac"
     }
+
+    fun formatDouble2(v: Double): String {
+        val rounded = (v * 100.0).roundToLong()
+        val whole = rounded / 100L
+        val frac = kotlin.math.abs(rounded % 100L).toString().padStart(2, '0')
+        return "$whole.$frac"
+    }
 }

@@ -2,30 +2,46 @@ package com.bettermifitness.sync.navigation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
+import com.bettermifitness.sync.ui.components.GlassDockItem
+import com.bettermifitness.sync.ui.components.LiquidGlassBackdrop
+import com.bettermifitness.sync.ui.components.LiquidGlassDock
+import com.bettermifitness.sync.ui.dashboard.HealthDashboardScreen
+import com.bettermifitness.sync.ui.dashboard.HealthDashboardViewModel
 import com.bettermifitness.sync.ui.debug.DebugScreen
-import com.bettermifitness.sync.ui.home.HomeScreen
+import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.hub.SiteHubScreen
+import com.bettermifitness.sync.ui.hub.SiteHubViewModel
+import com.bettermifitness.sync.ui.hub.SyncHubTabScreen
+import com.bettermifitness.sync.ui.icons.AppIcons
 import com.bettermifitness.sync.ui.login.LoginScreen
 import com.bettermifitness.sync.ui.settings.SettingsScreen
+import com.bettermifitness.sync.ui.settings.SettingsViewModel
 import com.bettermifitness.sync.ui.sync.SyncScreen
 import com.bettermifitness.sync.ui.viewer.HealthDataViewerScreen
 import org.koin.compose.koinInject
@@ -39,6 +55,12 @@ private object Routes {
     const val DEBUG = "debug"
     const val DEBUG_WITH_DATE = "debug/{date}"
     const val SITE_HUB = "site_hub"
+}
+
+private object MainTabs {
+    const val OVERVIEW = "overview"
+    const val SYNC = "sync_hub"
+    const val PROFILE = "profile"
 }
 
 // Login is not in NavHost, so Back from Home cannot pop to Login.
@@ -105,13 +127,13 @@ fun NavGraph() {
                 startDestination = Routes.HOME,
             ) {
                 composable(Routes.HOME) { entry ->
-                    HomeScreen(
-                        viewModel = entry.sharedKoinViewModel(navController),
-                        onSyncClick = { navController.navigate(Routes.SYNC) },
-                        onSettingsClick = { navController.navigate(Routes.SETTINGS) },
-                        onHealthDataClick = { navController.navigate(Routes.HEALTH_DATA) },
-                        onDebugClick = { navController.navigate(Routes.DEBUG) },
-                        onSiteHubClick = { navController.navigate(Routes.SITE_HUB) },
+                    MainLiquidGlassShell(
+                        entry = entry,
+                        navController = navController,
+                        onOpenSync = { navController.navigate(Routes.SYNC) },
+                        onOpenSiteHub = { navController.navigate(Routes.SITE_HUB) },
+                        onOpenHealthData = { navController.navigate(Routes.HEALTH_DATA) },
+                        onOpenDebug = { navController.navigate(Routes.DEBUG) },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }
@@ -120,6 +142,9 @@ fun NavGraph() {
                         viewModel = entry.sharedKoinViewModel(navController),
                         onBack = { navController.popBackStack() },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
+                        showBackButton = true,
+                        onOpenDebug = { navController.navigate(Routes.DEBUG) },
+                        onOpenHealthData = { navController.navigate(Routes.HEALTH_DATA) },
                     )
                 }
                 composable(Routes.SYNC) { entry ->
@@ -157,6 +182,87 @@ fun NavGraph() {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MainLiquidGlassShell(
+    entry: NavBackStackEntry,
+    navController: NavHostController,
+    onOpenSync: () -> Unit,
+    onOpenSiteHub: () -> Unit,
+    onOpenHealthData: () -> Unit,
+    onOpenDebug: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    val homeViewModel: HomeViewModel = entry.sharedKoinViewModel(navController)
+    val dashboardViewModel: HealthDashboardViewModel = entry.sharedKoinViewModel(navController)
+    val siteHubViewModel: SiteHubViewModel = entry.sharedKoinViewModel(navController)
+    val settingsViewModel: SettingsViewModel = entry.sharedKoinViewModel(navController)
+
+    val homeState by homeViewModel.uiState.collectAsState()
+    var selectedTab by rememberSaveable { mutableStateOf(MainTabs.OVERVIEW) }
+
+    LaunchedEffect(Unit) {
+        homeViewModel.loadProfile()
+        homeViewModel.refreshHealthReadiness()
+    }
+    LaunchedEffect(homeState.loggedOut) {
+        if (homeState.loggedOut) {
+            homeViewModel.consumeLoggedOut()
+            onLogout()
+        }
+    }
+
+    val dockItems = remember {
+        listOf(
+            GlassDockItem(id = MainTabs.OVERVIEW, label = "概览", icon = AppIcons.MonitorHeart),
+            GlassDockItem(id = MainTabs.SYNC, label = "同步", icon = AppIcons.Sync),
+            GlassDockItem(id = MainTabs.PROFILE, label = "我的", icon = AppIcons.Settings),
+        )
+    }
+    val dockBottomPadding = PaddingValues(bottom = 108.dp)
+
+    LiquidGlassBackdrop {
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (selectedTab) {
+                MainTabs.OVERVIEW -> HealthDashboardScreen(
+                    viewModel = dashboardViewModel,
+                    bottomPadding = dockBottomPadding,
+                    onOpenSiteHub = onOpenSiteHub,
+                    onOpenDetailedCompare = onOpenHealthData,
+                )
+
+                MainTabs.SYNC -> SyncHubTabScreen(
+                    homeViewModel = homeViewModel,
+                    siteHubViewModel = siteHubViewModel,
+                    bottomPadding = dockBottomPadding,
+                    onOpenAdvancedSync = onOpenSync,
+                    onOpenSiteHubConfig = onOpenSiteHub,
+                    onOpenHealthCompare = onOpenHealthData,
+                )
+
+                MainTabs.PROFILE -> SettingsScreen(
+                    viewModel = settingsViewModel,
+                    onBack = {},
+                    onLogout = onLogout,
+                    showBackButton = false,
+                    bottomPadding = dockBottomPadding,
+                    profileName = homeState.profile?.result?.name,
+                    onOpenDebug = onOpenDebug,
+                    onOpenHealthData = onOpenHealthData,
+                )
+            }
+
+            LiquidGlassDock(
+                items = dockItems,
+                selectedId = selectedTab,
+                onSelect = { selectedTab = it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
         }
     }
 }

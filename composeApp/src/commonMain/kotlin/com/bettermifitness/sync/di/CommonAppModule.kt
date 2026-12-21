@@ -22,6 +22,7 @@ import com.bettermifitness.sync.hub.HubAggregator
 import com.bettermifitness.sync.hub.HubLocalStore
 import com.bettermifitness.sync.hub.SiteSyncBridge
 import com.bettermifitness.sync.sync.SyncCoordinator
+import com.bettermifitness.sync.ui.dashboard.HealthDashboardViewModel
 import com.bettermifitness.sync.ui.debug.DebugViewModel
 import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.hub.SiteHubViewModel
@@ -88,6 +89,7 @@ fun commonAppModule(): Module = module {
         )
     }
     viewModelOf(::HomeViewModel)
+    viewModelOf(::HealthDashboardViewModel)
     viewModelOf(::SyncViewModel)
     viewModelOf(::SettingsViewModel)
     viewModelOf(::HealthDataViewerViewModel)

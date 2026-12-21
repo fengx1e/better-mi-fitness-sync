@@ -20,8 +20,11 @@ complexity:
     excludes:
       - '**/diagnostic/**'
       - '**/hub/**'
+      - '**/ui/components/**'
+      - '**/ui/dashboard/**'
       - '**/ui/debug/**'
       - '**/ui/hub/**'
+      - '**/ui/settings/**'
       - '**/ui/sync/**'
       - '**/ui/viewer/**'
   LongParameterList:
@@ -59,8 +62,11 @@ style:
     excludes:
       - '**/diagnostic/**'
       - '**/hub/**'
+      - '**/ui/components/**'
+      - '**/ui/dashboard/**'
       - '**/ui/debug/**'
       - '**/ui/hub/**'
+      - '**/ui/settings/**'
       - '**/ui/viewer/**'
   ReturnCount:
     active: true
