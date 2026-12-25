@@ -109,7 +109,11 @@ class HubAggregatorTest {
                       "sets": [[4, 120, 10, 1]]
                     }
                   ],
-                  "marks": {"1": {"t": "warmup"}, "2": {"rpe": 8.0}},
+                  "marks": {
+                    "1": {"t": "warmup", "at": ${(t1930 + 120) * 1000L}},
+                    "2": {"rpe": 8.0, "at": ${(t1930 + 300) * 1000L}},
+                    "3": {"rpe": 9.0, "at": ${(t1930 + 480) * 1000L}}
+                  },
                   "notes": {"_session": "推举发力很顺"}
                 }
               ]
@@ -132,9 +136,11 @@ class HubAggregatorTest {
             heartRate = listOf(
                 HeartRateSample(timestamp = t1930, bpm = 142),
                 HeartRateSample(timestamp = t1930 + 180L, bpm = 153),
-                HeartRateSample(timestamp = t1930 + 360L, bpm = 165),
+                HeartRateSample(timestamp = t1930 + 300L, bpm = 165),
+                HeartRateSample(timestamp = t1930 + 360L, bpm = 128),
             ),
             restingHeartRate = listOf(HeartRateSample(timestamp = t1930 - 36_000L, bpm = 54)),
+            weight = listOf(com.bettermifitness.sync.data.api.WeightMeasurement(timestamp = t1930 - 36_000L, weightKg = 74.4)),
         )
         assertEquals(1, daysCount)
 
@@ -142,6 +148,13 @@ class HubAggregatorTest {
         assertEquals(1, pulled.workoutsImported)
         assertEquals(1, pulled.bodyMeasurementsImported)
         assertEquals(1, pulled.plansImported)
+
+        // Verify per-set marks[id].at (ms) -> HubExerciseSet.endedAtSec (epoch sec)
+        val storedWorkout = store.loadWorkouts().first()
+        val benchSets = storedWorkout.exercises.first().sets
+        assertEquals(t1930 + 120L, benchSets[0].endedAtSec)
+        assertEquals(t1930 + 300L, benchSets[1].endedAtSec)
+        assertEquals(t1930 + 480L, benchSets[2].endedAtSec)
 
         val meta = store.loadGangjiMeta()
         assertNotNull(meta)
@@ -162,8 +175,16 @@ class HubAggregatorTest {
         assertEquals(165, previews[0].maxHr)
         assertEquals("推举发力很顺", previews[0].sessionNote)
 
+        // Verify serialized upload payload wire contract matches Gangji HealthHub.java
         val uploadRes = agg.uploadToSiteNow(merge = true)
         assertTrue(uploadRes.success)
-        assertTrue(sync.lastPayload?.contains("\"format\":\"mi-health-hub\"") == true)
+        val payload = sync.lastPayload
+        assertNotNull(payload)
+        assertTrue(payload.contains("\"format\":\"mi-health-hub\""))
+        assertTrue(payload.contains("\"restingHeartRateBpm\":54"))
+        assertTrue(payload.contains("\"totalMinutes\":428"))
+        assertTrue(payload.contains("\"weightKg\":74.4"))
+        assertTrue(payload.contains("\"samples\":[[$t1930,142]"))
+        assertTrue(payload.contains("\"endedAtSec\":${t1930 + 300L}"))
     }
 }

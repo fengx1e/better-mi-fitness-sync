@@ -88,7 +88,7 @@ fun LiquidGlassBackdrop(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
-    val baseColor = if (dark) Color(0xFF0A0F1A) else Color(0xFFEEF3FA)
+    val baseColor = if (dark) Color(0xFF090C12) else Color(0xFFF2F5FA)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -97,57 +97,54 @@ fun LiquidGlassBackdrop(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            // Top-left warm coral/amber atmospheric glow
+            // Apple iOS 26 / Samsung Health restrained upper atmospheric light bloom
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        HealthPalette.StepsCoral.copy(alpha = if (dark) 0.16f else 0.13f),
+                        HealthPalette.StepsCoral.copy(alpha = if (dark) 0.11f else 0.075f),
                         Color.Transparent,
                     ),
-                    center = Offset(w * 0.12f, h * 0.08f),
-                    radius = w * 0.78f,
+                    center = Offset(w * 0.10f, h * 0.06f),
+                    radius = w * 0.72f,
                 ),
-                radius = w * 0.78f,
-                center = Offset(w * 0.12f, h * 0.08f),
+                radius = w * 0.72f,
+                center = Offset(w * 0.10f, h * 0.06f),
             )
-            // Top-right cool sky/cyan bloom
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        HealthPalette.Spo2Cyan.copy(alpha = if (dark) 0.17f else 0.14f),
+                        HealthPalette.Spo2Cyan.copy(alpha = if (dark) 0.12f else 0.085f),
                         Color.Transparent,
                     ),
-                    center = Offset(w * 0.90f, h * 0.16f),
-                    radius = w * 0.80f,
+                    center = Offset(w * 0.92f, h * 0.14f),
+                    radius = w * 0.74f,
                 ),
-                radius = w * 0.80f,
-                center = Offset(w * 0.90f, h * 0.16f),
+                radius = w * 0.74f,
+                center = Offset(w * 0.92f, h * 0.14f),
             )
-            // Mid-left indigo sleep bloom
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        HealthPalette.SleepIndigo.copy(alpha = if (dark) 0.18f else 0.11f),
+                        HealthPalette.SleepIndigo.copy(alpha = if (dark) 0.11f else 0.06f),
                         Color.Transparent,
                     ),
-                    center = Offset(w * 0.18f, h * 0.56f),
-                    radius = w * 0.85f,
+                    center = Offset(w * 0.16f, h * 0.56f),
+                    radius = w * 0.76f,
                 ),
-                radius = w * 0.85f,
-                center = Offset(w * 0.18f, h * 0.56f),
+                radius = w * 0.76f,
+                center = Offset(w * 0.16f, h * 0.56f),
             )
-            // Bottom-right emerald bloom
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        HealthPalette.HubEmerald.copy(alpha = if (dark) 0.14f else 0.10f),
+                        HealthPalette.HubEmerald.copy(alpha = if (dark) 0.10f else 0.06f),
                         Color.Transparent,
                     ),
-                    center = Offset(w * 0.85f, h * 0.88f),
-                    radius = w * 0.75f,
+                    center = Offset(w * 0.86f, h * 0.88f),
+                    radius = w * 0.70f,
                 ),
-                radius = w * 0.75f,
-                center = Offset(w * 0.85f, h * 0.88f),
+                radius = w * 0.70f,
+                center = Offset(w * 0.86f, h * 0.88f),
             )
         }
         content()
@@ -155,7 +152,8 @@ fun LiquidGlassBackdrop(
 }
 
 /**
- * Translucent Liquid Glass card with specular rim highlight and optional accent tint.
+ * Calm frosted content card (Apple iOS 26 principle: crisp high-contrast surface for data,
+ * reserving heavier Liquid Glass translucency for navigation & floating controls).
  */
 @Composable
 fun LiquidGlassCard(
@@ -171,32 +169,32 @@ fun LiquidGlassCard(
     val fillBrush = if (dark) {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF1F293B).copy(alpha = 0.76f),
-                Color(0xFF141C2B).copy(alpha = 0.62f),
+                Color(0xFF1A2233).copy(alpha = 0.86f),
+                Color(0xFF121826).copy(alpha = 0.78f),
             ),
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.82f),
-                Color(0xFFF8FAFE).copy(alpha = 0.62f),
+                Color.White.copy(alpha = 0.92f),
+                Color(0xFFFAFCFF).copy(alpha = 0.82f),
             ),
         )
     }
     val rimBrush = if (dark) {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.30f),
-                Color.White.copy(alpha = 0.10f),
-                Color.White.copy(alpha = 0.05f),
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = 0.04f),
             ),
         )
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.96f),
-                Color.White.copy(alpha = 0.52f),
-                Color(0xFF94A3B8).copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.98f),
+                Color(0xFFE2E8F0).copy(alpha = 0.65f),
+                Color(0xFFCBD5E1).copy(alpha = 0.35f),
             ),
         )
     }
@@ -205,10 +203,10 @@ fun LiquidGlassCard(
     Box(
         modifier = modifier
             .shadow(
-                elevation = if (dark) 4.dp else 10.dp,
+                elevation = if (dark) 3.dp else 8.dp,
                 shape = shape,
-                ambientColor = (accentColor ?: Color(0xFF334155)).copy(alpha = if (dark) 0.24f else 0.12f),
-                spotColor = (accentColor ?: Color(0xFF334155)).copy(alpha = if (dark) 0.28f else 0.14f),
+                ambientColor = Color(0xFF0F172A).copy(alpha = if (dark) 0.30f else 0.08f),
+                spotColor = Color(0xFF0F172A).copy(alpha = if (dark) 0.34f else 0.10f),
             )
             .clip(shape)
             .background(fillBrush)
@@ -217,7 +215,7 @@ fun LiquidGlassCard(
                     Modifier.background(
                         Brush.radialGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = if (dark) 0.14f else 0.09f),
+                                accentColor.copy(alpha = if (dark) 0.10f else 0.055f),
                                 Color.Transparent,
                             ),
                             radius = 520f,
@@ -738,6 +736,64 @@ fun HeartRateSparkline(
             color = lineColor,
             style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+    }
+}
+
+/**
+ * Samsung Health Energy Score / Oura Readiness inspired 240-degree sweep arc gauge.
+ */
+@Composable
+fun ReadinessGaugeArc(
+    score: Int,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val dark = isSystemInDarkTheme()
+    val progress = (score.coerceIn(0, 100) / 100f)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = size.minDimension * 0.115f
+            val inset = stroke / 2f + 2f
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            val topLeft = Offset(inset, inset)
+            drawArc(
+                color = accentColor.copy(alpha = if (dark) 0.20f else 0.14f),
+                startAngle = 150f,
+                sweepAngle = 240f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            val sweep = (240f * progress).coerceAtLeast(if (score > 0) 8f else 0f)
+            if (sweep > 0f) {
+                drawArc(
+                    brush = Brush.linearGradient(
+                        colors = listOf(accentColor.copy(alpha = 0.72f), accentColor),
+                    ),
+                    startAngle = 150f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = score.toString(),
+                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "能量",
+                style = MaterialTheme.typography.labelSmall,
+                color = accentColor,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 

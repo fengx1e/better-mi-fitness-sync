@@ -155,7 +155,7 @@ data class HubGangjiMeta(
 @Serializable
 data class HubSourceInfo(
     val app: String = "better-mi-fitness-sync",
-    val appVersion: String = "2.2.0",
+    val appVersion: String = "2.4.0",
     val miRegion: String = "cn",
 )
 

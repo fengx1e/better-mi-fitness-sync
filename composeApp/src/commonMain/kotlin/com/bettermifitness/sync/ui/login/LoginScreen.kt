@@ -68,6 +68,10 @@ import com.bettermifitness.sync.platform.getPlainText
 import com.bettermifitness.sync.platform.loginKeyboardOptions
 import com.bettermifitness.sync.platform.setPlainText
 import com.bettermifitness.sync.theme.BrandShapes
+import com.bettermifitness.sync.ui.components.GlassMetricBadge
+import com.bettermifitness.sync.ui.components.HealthPalette
+import com.bettermifitness.sync.ui.components.LiquidGlassBackdrop
+import com.bettermifitness.sync.ui.components.LiquidGlassCard
 import com.bettermifitness.sync.ui.components.PrimaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
@@ -153,92 +157,92 @@ private fun CredentialsStep(
     errorMessage: String?,
     onSignIn: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-            modifier = Modifier.size(72.dp),
+    LiquidGlassBackdrop {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AppIcon(
-                    AppIcons.Sync,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+            GlassMetricBadge(
+                icon = AppIcons.Sync,
+                color = HealthPalette.StepsCoral,
+                size = 72.dp,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                L10n.string(L10n.loginTitle),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                L10n.string(L10n.loginSubtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
+
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                accentColor = HealthPalette.StepsCoral,
+                contentPadding = 20.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = onEmailChange,
+                        label = { Text(L10n.string(L10n.loginEmailOrPhone)) },
+                        keyboardOptions = loginKeyboardOptions(KeyboardType.Email, ImeAction.Next),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = onPasswordChange,
+                        label = { Text(L10n.string(L10n.loginPassword)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = loginKeyboardOptions(KeyboardType.Password, ImeAction.Done),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = onSignIn,
+                        enabled = !isLoading && email.isNotBlank() && password.isNotBlank(),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                Modifier.size(24.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Text(L10n.string(L10n.loginSignIn), style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    ErrorBanner(errorMessage)
+                }
             }
+
+            Spacer(Modifier.height(20.dp))
+            Text(
+                L10n.string(L10n.loginPrivacy),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            L10n.string(L10n.loginTitle),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            L10n.string(L10n.loginSubtitle),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(32.dp))
-
-        OutlinedTextField(
-            value = email,
-            onValueChange = onEmailChange,
-            label = { Text(L10n.string(L10n.loginEmailOrPhone)) },
-            keyboardOptions = loginKeyboardOptions(KeyboardType.Email, ImeAction.Next),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = onPasswordChange,
-            label = { Text(L10n.string(L10n.loginPassword)) },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = loginKeyboardOptions(KeyboardType.Password, ImeAction.Done),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(20.dp))
-
-        Button(
-            onClick = onSignIn,
-            enabled = !isLoading && email.isNotBlank() && password.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    Modifier.size(24.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-            } else {
-                Text(L10n.string(L10n.loginSignIn), style = MaterialTheme.typography.titleMedium)
-            }
-        }
-
-        ErrorBanner(errorMessage)
-
-        Spacer(Modifier.height(20.dp))
-        Text(
-            L10n.string(L10n.loginPrivacy),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 

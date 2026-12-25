@@ -206,9 +206,17 @@ async function handleHubApi(request, db, endpoint) {
       if (!healthSnap) return json({ ok: true, timeZone: 'Asia/Shanghai', days: [], workouts: [] });
       const from = url.searchParams.get('from');
       const to = url.searchParams.get('to');
+      const includeHr = url.searchParams.get('include_hr') !== 'false';
       let days = healthSnap.data.days || [];
       if (from && isValidDateStr(from)) days = days.filter(d => d.date >= from);
       if (to && isValidDateStr(to)) days = days.filter(d => d.date <= to);
+      if (!includeHr) {
+        days = days.map(d => {
+          if (!d?.heartRate) return d;
+          const { samples: _omit, ...hrSummary } = d.heartRate;
+          return { ...d, heartRate: hrSummary };
+        });
+      }
       return json({
         ok: true,
         timeZone: 'Asia/Shanghai',

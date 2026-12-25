@@ -132,7 +132,6 @@ class AndroidHubLocalStore(context: Context) : HubLocalStore {
             put("updated_at", System.currentTimeMillis())
         }
         db.insertWithOnConflict("hub_kv", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-        Unit
     }
 
     override suspend fun loadGangjiMeta(): HubGangjiMeta? = withContext(Dispatchers.IO) {

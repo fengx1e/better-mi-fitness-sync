@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +29,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettermifitness.sync.diagnostic.DiagnosticAnalyzer
 import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
-import com.bettermifitness.sync.hub.HubBodyMeasurement
-import com.bettermifitness.sync.hub.HubDayRecord
 import com.bettermifitness.sync.hub.HubFitnessWorkout
 import com.bettermifitness.sync.ui.components.ActivityRingsCanvas
 import com.bettermifitness.sync.ui.components.GlassMetricBadge
@@ -51,6 +51,8 @@ import com.bettermifitness.sync.ui.components.HeartRateSparkline
 import com.bettermifitness.sync.ui.components.LiquidGlassBackdrop
 import com.bettermifitness.sync.ui.components.LiquidGlassCard
 import com.bettermifitness.sync.ui.components.LiquidGlassPill
+import com.bettermifitness.sync.ui.components.LiquidGlassSegmentedTrack
+import com.bettermifitness.sync.ui.components.ReadinessGaugeArc
 import com.bettermifitness.sync.ui.components.SleepStageProportionBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
@@ -66,6 +68,7 @@ fun HealthDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val title = when (section) {
+        HealthDetailSection.READINESS -> "状态与恢复详情"
         HealthDetailSection.ACTIVITY -> "日常活动详情"
         HealthDetailSection.SLEEP -> "睡眠详情"
         HealthDetailSection.VITALS -> "心率与体征详情"
@@ -102,6 +105,7 @@ fun HealthDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when (section) {
+                    HealthDetailSection.READINESS -> ReadinessDetailContent(state)
                     HealthDetailSection.ACTIVITY -> ActivityDetailContent(state)
                     HealthDetailSection.SLEEP -> SleepDetailContent(state)
                     HealthDetailSection.VITALS -> VitalsDetailContent(state)
@@ -115,12 +119,102 @@ fun HealthDetailScreen(
 }
 
 @Composable
+private fun ReadinessDetailContent(state: HealthDashboardUiState) {
+    val r = state.readiness
+    if (r == null) {
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
+            Text("暂无当日恢复评分，请先同步小米健康数据。", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+    val accent = when {
+        r.score >= 80 -> HealthPalette.HubEmerald
+        r.score >= 65 -> HealthPalette.CaloriesAmber
+        else -> HealthPalette.HeartRose
+    }
+
+    LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = accent, contentPadding = 20.dp) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ReadinessGaugeArc(score = r.score, accentColor = accent, modifier = Modifier.size(132.dp))
+            LiquidGlassPill(selected = true, accentColor = accent) {
+                Text(
+                    text = r.label,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                )
+            }
+            Text(
+                text = r.advice,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    GlassSectionTitle(title = "评分构成", subtitle = "综合生理与训练负荷")
+    LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 18.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val colors = listOf(
+                HealthPalette.SleepIndigo,
+                HealthPalette.HeartRose,
+                HealthPalette.Spo2Cyan,
+                HealthPalette.HubEmerald,
+            )
+            r.factors.forEachIndexed { idx, factor ->
+                val color = colors.getOrElse(idx) { HealthPalette.HubEmerald }
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(factor.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(factor.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            "${factor.score} 分",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = color,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(color.copy(alpha = 0.14f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((factor.score / 100f).coerceIn(0.05f, 1f))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(color),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActivityDetailContent(state: HealthDashboardUiState) {
+    var windowDays by rememberSaveable { mutableIntStateOf(7) }
     val day = state.dayRecord
     val steps = day?.steps ?: 0
     val kcal = day?.activeCaloriesKcal ?: 0.0
     val distKm = (day?.distanceMeters ?: 0.0) / 1000.0
-    val recent = state.recentDays.takeLast(7)
+    val recent = state.recentDays.takeLast(windowDays)
+    val periodAvg = recent.mapNotNull { it.steps }.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
 
     LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.StepsCoral, contentPadding = 20.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -131,7 +225,12 @@ private fun ActivityDetailContent(state: HealthDashboardUiState) {
             ) {
                 Column {
                     Text(state.selectedDate, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${formatStepsDetail(steps)} 步", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${formatStepsDetail(steps)} 步",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                    )
                 }
                 ActivityRingsCanvas(
                     stepsProgress = steps / 8000f,
@@ -143,19 +242,26 @@ private fun ActivityDetailContent(state: HealthDashboardUiState) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 DetailStatBlock("活动热量", "${DiagnosticAnalyzer.formatDouble1(kcal)} kcal", HealthPalette.CaloriesAmber)
                 DetailStatBlock("步行距离", "${DiagnosticAnalyzer.formatDouble2(distKm)} km", HealthPalette.DistanceMint)
-                DetailStatBlock("7日均值", "${state.avgSteps7d?.let { formatStepsDetail(it) } ?: "--"} 步", HealthPalette.StepsCoral)
+                DetailStatBlock("${windowDays}日均值", "${periodAvg?.let { formatStepsDetail(it) } ?: "--"} 步", HealthPalette.StepsCoral)
             }
         }
     }
 
+    LiquidGlassSegmentedTrack(
+        options = listOf(7, 14, 30),
+        selected = windowDays,
+        labelFor = { "${it}天" },
+        onSelect = { windowDays = it },
+    )
+
     if (recent.isNotEmpty()) {
-        GlassSectionTitle(title = "近 7 日步数趋势")
+        GlassSectionTitle(title = "近 $windowDays 日步数趋势")
         TrendBarGlassCard(
             bars = recent.map { d ->
                 TrendBarItem(
-                    label = d.date.takeLast(5),
+                    label = if (windowDays <= 7) d.date.takeLast(5) else d.date.takeLast(2),
                     value = (d.steps ?: 0).toFloat(),
-                    valueText = d.steps?.let { formatShortNumber(it) } ?: "--",
+                    valueText = if (windowDays <= 7) (d.steps?.let { formatShortNumber(it) } ?: "--") else "",
                     highlighted = d.date == state.selectedDate,
                 )
             },
@@ -182,7 +288,7 @@ private fun ActivityDetailContent(state: HealthDashboardUiState) {
                         }
                         Text(
                             "${formatStepsDetail(d.steps ?: 0)} 步",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                             color = if (d.date == state.selectedDate) HealthPalette.StepsCoral else MaterialTheme.colorScheme.onSurface,
                         )
@@ -195,8 +301,9 @@ private fun ActivityDetailContent(state: HealthDashboardUiState) {
 
 @Composable
 private fun SleepDetailContent(state: HealthDashboardUiState) {
+    var windowDays by rememberSaveable { mutableIntStateOf(7) }
     val sleep = state.dayRecord?.sleep
-    val recent = state.recentDays.takeLast(7)
+    val recent = state.recentDays.takeLast(windowDays)
 
     LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.SleepIndigo, contentPadding = 20.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -240,15 +347,22 @@ private fun SleepDetailContent(state: HealthDashboardUiState) {
         }
     }
 
+    LiquidGlassSegmentedTrack(
+        options = listOf(7, 14, 30),
+        selected = windowDays,
+        labelFor = { "${it}天" },
+        onSelect = { windowDays = it },
+    )
+
     if (recent.any { it.sleep != null }) {
-        GlassSectionTitle(title = "近 7 日睡眠时长")
+        GlassSectionTitle(title = "近 $windowDays 日睡眠时长")
         TrendBarGlassCard(
             bars = recent.map { d ->
                 val mins = d.sleep?.totalMinutes ?: 0
                 TrendBarItem(
-                    label = d.date.takeLast(5),
+                    label = if (windowDays <= 7) d.date.takeLast(5) else d.date.takeLast(2),
                     value = mins.toFloat(),
-                    valueText = if (mins > 0) "${DiagnosticAnalyzer.formatDouble1(mins / 60.0)}h" else "--",
+                    valueText = if (windowDays <= 7 && mins > 0) "${DiagnosticAnalyzer.formatDouble1(mins / 60.0)}h" else "",
                     highlighted = d.date == state.selectedDate,
                 )
             },
@@ -292,10 +406,11 @@ private fun SleepDetailContent(state: HealthDashboardUiState) {
 
 @Composable
 private fun VitalsDetailContent(state: HealthDashboardUiState) {
+    var windowDays by rememberSaveable { mutableIntStateOf(7) }
     val day = state.dayRecord
     val hr = day?.heartRate
     val values = hr?.samples?.mapNotNull { it.getOrNull(1)?.toInt() }.orEmpty()
-    val recent = state.recentDays.takeLast(7)
+    val recent = state.recentDays.takeLast(windowDays)
 
     LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.HeartRose, contentPadding = 20.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -366,15 +481,22 @@ private fun VitalsDetailContent(state: HealthDashboardUiState) {
         }
     }
 
+    LiquidGlassSegmentedTrack(
+        options = listOf(7, 14, 30),
+        selected = windowDays,
+        labelFor = { "${it}天" },
+        onSelect = { windowDays = it },
+    )
+
     if (recent.any { it.restingHeartRateBpm != null }) {
-        GlassSectionTitle(title = "近 7 日静息心率")
+        GlassSectionTitle(title = "近 $windowDays 日静息心率")
         TrendBarGlassCard(
             bars = recent.map { d ->
                 val v = d.restingHeartRateBpm ?: 0
                 TrendBarItem(
-                    label = d.date.takeLast(5),
+                    label = if (windowDays <= 7) d.date.takeLast(5) else d.date.takeLast(2),
                     value = v.toFloat(),
-                    valueText = if (v > 0) "$v" else "--",
+                    valueText = if (windowDays <= 7 && v > 0) "$v" else "",
                     highlighted = d.date == state.selectedDate,
                 )
             },
@@ -464,14 +586,15 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
         return
     }
 
-    val dayHrSamples = state.recentDays
+    val hrPairs: List<Pair<Long, Int>> = state.recentDays
         .flatMap { d -> d.heartRate?.samples.orEmpty() }
-        .filter { tuple ->
-            val ts = tuple.getOrNull(0) ?: return@filter false
-            workout != null && ts in (workout.startedAtSec - 60L)..(workout.endedAtSec + 120L)
+        .mapNotNull { tuple ->
+            val ts = tuple.getOrNull(0) ?: return@mapNotNull null
+            val bpm = tuple.getOrNull(1)?.toInt() ?: return@mapNotNull null
+            if (workout != null && ts in (workout.startedAtSec - 60L)..(workout.endedAtSec + 180L)) ts to bpm else null
         }
-        .sortedBy { it[0] }
-        .mapNotNull { it.getOrNull(1)?.toInt() }
+        .sortedBy { it.first }
+    val dayHrValues = hrPairs.map { it.second }
 
     LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.HubEmerald, contentPadding = 20.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -498,18 +621,22 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
         }
     }
 
-    if (dayHrSamples.size >= 2) {
-        GlassSectionTitle(title = "训练窗口心率曲线", subtitle = "${dayHrSamples.size} 个采样点")
+    if (dayHrValues.size >= 2) {
+        GlassSectionTitle(title = "训练窗口心率曲线", subtitle = "${dayHrValues.size} 个采样点")
         LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.HeartRose, contentPadding = 18.dp) {
-            HeartRateSparkline(values = dayHrSamples, modifier = Modifier.fillMaxWidth().height(92.dp))
+            HeartRateSparkline(values = dayHrValues, modifier = Modifier.fillMaxWidth().height(92.dp))
         }
     }
 
     if (workout != null && workout.exercises.isNotEmpty()) {
-        GlassSectionTitle(title = "动作与组明细", subtitle = "${workout.exercises.size} 个动作")
+        val hasSetTimestamps = workout.exercises.any { ex -> ex.sets.any { it.endedAtSec != null && it.endedAtSec > 0L } }
+        GlassSectionTitle(
+            title = "动作与组明细",
+            subtitle = if (hasSetTimestamps) "${workout.exercises.size} 个动作 · 含单组心率" else "${workout.exercises.size} 个动作",
+        )
         workout.exercises.forEach { ex ->
             LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, contentPadding = 16.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -523,41 +650,68 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
                         )
                     }
                     ex.sets.forEach { s ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("第 ${s.setNumber} 组", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (s.setType != "normal") {
-                                    val tag = when (s.setType) {
-                                        "warmup" -> "热身"
-                                        "drop" -> "递减"
-                                        "failure" -> "力竭"
-                                        else -> s.setType
-                                    }
-                                    LiquidGlassPill(selected = true, accentColor = HealthPalette.CaloriesAmber) {
-                                        Text(
-                                            tag,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = HealthPalette.CaloriesAmber,
-                                        )
+                        val endTs = s.endedAtSec
+                        val setPeakHr = if (endTs != null && endTs > 0L) {
+                            val winStart = s.startedAtSec ?: (endTs - (s.durationSec ?: 45))
+                            hrPairs.filter { it.first in (winStart - 30L)..(endTs + 30L) }.maxOfOrNull { it.second }
+                        } else {
+                            null
+                        }
+                        val postRestHr = if (endTs != null && endTs > 0L) {
+                            hrPairs.filter { it.first in (endTs + 45L)..(endTs + 90L) }.minOfOrNull { it.second }
+                        } else {
+                            null
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("第 ${s.setNumber} 组", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (s.setType != "normal") {
+                                        val tag = when (s.setType) {
+                                            "warmup" -> "热身"
+                                            "drop" -> "递减"
+                                            "failure" -> "力竭"
+                                            else -> s.setType
+                                        }
+                                        LiquidGlassPill(selected = true, accentColor = HealthPalette.CaloriesAmber) {
+                                            Text(
+                                                tag,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = HealthPalette.CaloriesAmber,
+                                            )
+                                        }
                                     }
                                 }
+                                val metricStr = buildString {
+                                    if (s.weightKg > 0) append("${DiagnosticAnalyzer.formatDouble1(s.weightKg)} kg × ")
+                                    if (s.durationSec != null) append("${s.durationSec} 秒") else append("${s.reps ?: 0} 次")
+                                    s.rpe?.let { append(" · RPE ${DiagnosticAnalyzer.formatDouble1(it)}") }
+                                }
+                                Text(
+                                    metricStr,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = if (s.done) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (s.done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            val metricStr = buildString {
-                                if (s.weightKg > 0) append("${DiagnosticAnalyzer.formatDouble1(s.weightKg)} kg × ")
-                                if (s.durationSec != null) append("${s.durationSec} 秒") else append("${s.reps ?: 0} 次")
-                                s.rpe?.let { append(" · RPE ${DiagnosticAnalyzer.formatDouble1(it)}") }
+                            if (setPeakHr != null) {
+                                val recText = if (postRestHr != null) {
+                                    val drop = setPeakHr - postRestHr
+                                    "峰值 $setPeakHr bpm · 休后60秒 $postRestHr bpm · 回落 $drop"
+                                } else {
+                                    "峰值 $setPeakHr bpm"
+                                }
+                                Text(
+                                    text = recText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HealthPalette.HeartRose,
+                                )
                             }
-                            Text(
-                                metricStr,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (s.done) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (s.done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                 }
@@ -579,27 +733,35 @@ private fun TrendBarGlassCard(
     barColor: Color,
 ) {
     val maxVal = (bars.maxOfOrNull { it.value } ?: 1f).coerceAtLeast(1f)
+    val labelStep = when {
+        bars.size > 20 -> 5
+        bars.size > 10 -> 2
+        else -> 1
+    }
     LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = barColor, contentPadding = 16.dp) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(128.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().height(132.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (bars.size > 14) 3.dp else 7.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            bars.forEach { b ->
+            bars.forEachIndexed { idx, b ->
                 val frac = (b.value / maxVal).coerceIn(0.08f, 1f)
+                val showLabel = idx % labelStep == 0 || idx == bars.lastIndex || b.highlighted
                 Column(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom,
                 ) {
-                    Text(
-                        text = b.valueText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (b.highlighted) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                    )
-                    Spacer(Modifier.height(4.dp))
+                    if (b.valueText.isNotBlank()) {
+                        Text(
+                            text = b.valueText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (b.highlighted) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -608,18 +770,19 @@ private fun TrendBarGlassCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.62f)
+                                .fillMaxWidth(if (bars.size > 14) 0.78f else 0.62f)
                                 .fillMaxHeight(frac)
-                                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-                                .background(if (b.highlighted) barColor else barColor.copy(alpha = 0.35f)),
+                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                .background(if (b.highlighted) barColor else barColor.copy(alpha = 0.34f)),
                         )
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = b.label,
+                        text = if (showLabel) b.label else "",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (b.highlighted) FontWeight.Bold else FontWeight.Normal,
                         color = if (b.highlighted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
                 }
             }
@@ -631,7 +794,12 @@ private fun TrendBarGlassCard(
 private fun DetailStatBlock(label: String, value: String, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = color)
+        Text(
+            value,
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = color,
+        )
     }
 }
 

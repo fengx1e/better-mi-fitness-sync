@@ -50,6 +50,7 @@ import com.bettermifitness.sync.ui.components.HealthPalette
 import com.bettermifitness.sync.ui.components.HeartRateSparkline
 import com.bettermifitness.sync.ui.components.LiquidGlassCard
 import com.bettermifitness.sync.ui.components.LiquidGlassPill
+import com.bettermifitness.sync.ui.components.ReadinessGaugeArc
 import com.bettermifitness.sync.ui.components.SleepStageProportionBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
@@ -106,16 +107,15 @@ fun HealthDashboardScreen(
             }
         }
 
-        if (state.scheduledPlan != null) {
-            ScheduledPlanGlassCard(
-                plan = state.scheduledPlan!!,
-                gymName = state.activeGymName,
-                onOpenSiteHub = onOpenSiteHub,
-            )
-        }
-
         val day = state.dayRecord
         if (day == null) {
+            if (state.scheduledPlan != null) {
+                ScheduledPlanGlassCard(
+                    plan = state.scheduledPlan!!,
+                    gymName = state.activeGymName,
+                    onOpenSiteHub = onOpenSiteHub,
+                )
+            }
             EmptyDayGlassCard(
                 selectedDate = state.selectedDate,
                 isSyncing = state.isSyncing,
@@ -123,6 +123,15 @@ fun HealthDashboardScreen(
                 onSyncNow = viewModel::syncNow,
             )
         } else {
+            state.readiness?.let { readiness ->
+                ReadinessHeroGlassCard(
+                    readiness = readiness,
+                    scheduledPlan = state.scheduledPlan,
+                    gymName = state.activeGymName,
+                    onClick = { onOpenDetail(HealthDetailSection.READINESS, null) },
+                )
+            }
+
             ActivityHeroGlassCard(
                 day = day,
                 avgSteps7d = state.avgSteps7d,
@@ -166,12 +175,11 @@ fun HealthDashboardScreen(
             )
         }
 
-        // Subtle footer pill for deep comparison / site status
+        // Calm single-line hub footer caption (no debug clutter on consumer overview)
         SiteQuickStatusStrip(
             daysCount = state.localStats.healthDaysCount,
             siteEnabled = state.siteStatus.enabled && state.siteStatus.hasUploadKey,
             onOpenSiteHub = onOpenSiteHub,
-            onOpenDetailedCompare = onOpenDetailedCompare,
         )
     }
 }
@@ -742,6 +750,153 @@ private fun MiniVitalGlassCard(
 }
 
 @Composable
+private fun ReadinessHeroGlassCard(
+    readiness: ReadinessSummary,
+    scheduledPlan: HubTrainingPlan?,
+    gymName: String?,
+    onClick: () -> Unit,
+) {
+    val accent = when {
+        readiness.score >= 80 -> HealthPalette.HubEmerald
+        readiness.score >= 65 -> HealthPalette.CaloriesAmber
+        else -> HealthPalette.HeartRose
+    }
+    LiquidGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        accentColor = accent,
+        onClick = onClick,
+        contentPadding = 20.dp,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    ReadinessGaugeArc(
+                        score = readiness.score,
+                        accentColor = accent,
+                        modifier = Modifier.size(92.dp),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "今日状态",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            LiquidGlassPill(selected = true, accentColor = accent) {
+                                Text(
+                                    text = readiness.label,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                )
+                            }
+                        }
+                        Text(
+                            text = readiness.advice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                AppIcon(
+                    icon = AppIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ReadinessMiniChip("睡眠", readiness.sleepScore, HealthPalette.SleepIndigo, Modifier.weight(1f))
+                ReadinessMiniChip("静息心率", readiness.rhrScore, HealthPalette.HeartRose, Modifier.weight(1f))
+                ReadinessMiniChip("恢复", readiness.recoveryScore, HealthPalette.Spo2Cyan, Modifier.weight(1f))
+            }
+
+            if (scheduledPlan != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald, size = 26.dp)
+                        Text(
+                            text = buildString {
+                                append("今日排程 · ${scheduledPlan.name}")
+                                if (scheduledPlan.moveCount > 0) append(" · ${scheduledPlan.moveCount} 个动作")
+                                if (!gymName.isNullOrBlank()) append(" · $gymName")
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (scheduledPlan.hasCycle) {
+                        Text(
+                            text = "周期",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HealthPalette.HubEmerald,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessMiniChip(
+    label: String,
+    score: Int,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(color.copy(alpha = 0.08f))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = "$score 分",
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = color,
+        )
+    }
+}
+
+@Composable
 private fun ScheduledPlanGlassCard(
     plan: HubTrainingPlan,
     gymName: String?,
@@ -972,11 +1127,11 @@ private fun SiteQuickStatusStrip(
     daysCount: Int,
     siteEnabled: Boolean,
     onOpenSiteHub: () -> Unit,
-    onOpenDetailedCompare: () -> Unit,
 ) {
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 20.dp,
+        onClick = onOpenSiteHub,
         contentPadding = 14.dp,
     ) {
         Row(
@@ -984,28 +1139,25 @@ private fun SiteQuickStatusStrip(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f).clickable(onClick = onOpenSiteHub)) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (siteEnabled) "ChatGPT 私有健康中枢已连接" else "配置 ChatGPT 私有健康中枢",
+                    text = if (siteEnabled) "私有健康中枢已连接" else "连接私有健康中枢",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (siteEnabled) HealthPalette.HubEmerald else MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "本地主库已缓存 $daysCount 天 · 点击管理同步与融合",
+                    text = "本地主库已缓存 $daysCount 天 · 点击管理双向同步",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            LiquidGlassPill(onClick = onOpenDetailedCompare) {
-                Text(
-                    text = "云端对照",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            AppIcon(
+                icon = AppIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

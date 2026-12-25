@@ -170,14 +170,14 @@ fun SyncHubTabScreen(
         }
 
         // 2. ChatGPT Sites Hub Card
-        GlassSectionTitle(title = "AI 与外接中枢", subtitle = "ChatGPT Sites · 杠迹兼容")
+        GlassSectionTitle(title = "双向数据中枢", subtitle = "私有 ChatGPT Sites")
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
             accentColor = HealthPalette.HubEmerald,
             onClick = onOpenSiteHubConfig,
             contentPadding = 18.dp,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -192,7 +192,7 @@ fun SyncHubTabScreen(
                             Text("私有 ChatGPT Sites 中枢", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
                                 if (hubState.configStatus.enabled && hubState.configStatus.hasUploadKey) {
-                                    "已配置 · 本地缓存 ${hubState.localStats.healthDaysCount} 天"
+                                    "已连接 · ${hubState.localStats.healthDaysCount} 天健康 · ${hubState.localStats.fitnessWorkoutsCount} 次训练"
                                 } else {
                                     "未连接 · 本地已缓存 ${hubState.localStats.healthDaysCount} 天"
                                 },
@@ -206,6 +206,14 @@ fun SyncHubTabScreen(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                if (!hubState.statusBanner.isNullOrBlank()) {
+                    Text(
+                        text = hubState.statusBanner!!,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (hubState.statusIsError) MaterialTheme.colorScheme.error else HealthPalette.HubEmerald,
                     )
                 }
 
