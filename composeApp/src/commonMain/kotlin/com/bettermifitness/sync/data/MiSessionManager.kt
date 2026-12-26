@@ -11,6 +11,8 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -18,13 +20,22 @@ import kotlinx.coroutines.sync.withLock
  * Holds the current Mi session (authenticated API client).
  * Can re-mint serviceToken via [refreshSession] using the stored passToken (APK force-refresh).
  */
-class MiSessionManager(
+class MiSessionManager internal constructor(
     private val credentialsStore: CredentialsPort,
-    private val miAuth: MiAuth,
+    private val refreshPass: suspend (MiCredentials, suspend (String) -> Unit) -> MiCredentials,
 ) : SyncSessionPort {
+    constructor(credentialsStore: CredentialsPort, miAuth: MiAuth) :
+        this(credentialsStore, { credentials, onRotate ->
+            miAuth.refreshWithPassToken(credentials, onPassTokenRotated = onRotate)
+        })
+
     private var dataClient: MiDataClient? = null
     private var directApi: MiDirectApi? = null
     private val refreshMutex = Mutex()
+
+    /** A rejected saved session can still be used to browse local records. */
+    val needsReLogin: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
     /** The active API client. Throws if not logged in. */
     val api: MiDirectApi
@@ -37,6 +48,7 @@ class MiSessionManager(
         dataClient?.close()
         dataClient = MiDataClient(credentials)
         directApi = MiDirectApi(dataClient!!)
+        needsReLogin.value = false
     }
 
     /** Clears the session (called on logout). */
@@ -44,6 +56,14 @@ class MiSessionManager(
         dataClient?.close()
         dataClient = null
         directApi = null
+        needsReLogin.value = false
+    }
+
+    /** Serialize with background refresh so stale replies cannot overwrite the new login. */
+    internal suspend fun renewLogin(credentials: MiCredentials): Boolean = refreshMutex.withLock {
+        if (!isActive || !credentialsStore.renewCredentials(credentials)) return@withLock false
+        activate(credentials)
+        true
     }
 
     /**
@@ -75,36 +95,48 @@ class MiSessionManager(
      * Serialized so concurrent metric failures do not stampede passport (APK update lock).
      */
     suspend fun refreshSessionDetailed(): SessionRefreshResult = refreshMutex.withLock {
+        val client = dataClient
+        val result = refreshLocked(client)
+        if (client != null && client === dataClient && result is SessionRefreshResult.NeedsReLogin) {
+            needsReLogin.value = true
+        }
+        result
+    }
+
+    private suspend fun refreshLocked(client: MiDataClient?): SessionRefreshResult {
         val current = credentialsStore.loadCredentials()
-            ?: return@withLock SessionRefreshResult.NeedsReLogin("No saved credentials")
+            ?: return SessionRefreshResult.NeedsReLogin("No saved credentials")
         if (current.passToken.isBlank()) {
-            return@withLock SessionRefreshResult.NeedsReLogin(
+            return SessionRefreshResult.NeedsReLogin(
                 "No passToken saved — sign in again to stay connected across days",
             )
         }
         if (current.deviceId.isBlank()) {
-            return@withLock SessionRefreshResult.NeedsReLogin(
+            return SessionRefreshResult.NeedsReLogin(
                 "No deviceId saved — sign in again",
             )
         }
 
-        return@withLock try {
+        return try {
             var storedPass = current.passToken
-            val refreshed = miAuth.refreshWithPassToken(
-                credentials = current,
-                onPassTokenRotated = { rotated ->
-                    if (rotated.isNotBlank() && rotated != storedPass) {
-                        val saved = credentialsStore.updatePassTokenIfCurrent(
-                            expectedUserId = current.userId,
-                            expectedOldPassToken = storedPass,
-                            newPassToken = rotated,
-                        )
-                        if (saved) storedPass = rotated
-                    }
-                },
-            )
-            credentialsStore.saveCredentials(refreshed)
-            val effective = credentialsStore.loadCredentials() ?: refreshed
+            val refreshed = refreshPass(current) { rotated ->
+                if (rotated.isNotBlank() && rotated != storedPass) {
+                    val saved = credentialsStore.updatePassTokenIfCurrent(
+                        expectedUserId = current.userId,
+                        expectedOldPassToken = storedPass,
+                        newPassToken = rotated,
+                    )
+                    if (saved) storedPass = rotated
+                }
+            }
+            // Logout or a replacement login may have completed while passport was responding.
+            if (client !== dataClient || !credentialsStore.renewCredentials(refreshed)) {
+                return SessionRefreshResult.TransientFailure("Session changed during refresh")
+            }
+            val effective = credentialsStore.loadCredentials()
+            if (client !== dataClient || effective?.userId != current.userId) {
+                return SessionRefreshResult.TransientFailure("Session changed during refresh")
+            }
             activate(effective)
             SessionRefreshResult.Success
         } catch (e: MiAuthException) {

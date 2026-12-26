@@ -80,12 +80,13 @@ fun commonAppModule(): Module = module {
         )
     }
 
-    factory {
+    factory { params ->
         LoginViewModel(
             miAuth = get(),
             sessionManager = get(),
             credentialsStore = get(),
             regionDiscovery = get(),
+            renewing = params.getOrNull<Boolean>() ?: false,
         )
     }
     viewModelOf(::HomeViewModel)

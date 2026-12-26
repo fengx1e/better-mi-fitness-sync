@@ -169,6 +169,10 @@ class HealthDashboardViewModel(
         selectDate(DiagnosticPlatform.shiftLocalDate(_uiState.value.selectedDate, deltaDays))
     }
 
+    fun onLoginRestored() {
+        _uiState.update { it.copy(bannerMessage = "已重新登录，点「同步」更新小米健康数据。", bannerIsError = false) }
+    }
+
     fun syncNow() {
         viewModelScope.launch {
             if (syncCoordinator.isRunning.value) return@launch

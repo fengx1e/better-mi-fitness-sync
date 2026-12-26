@@ -10,6 +10,9 @@ interface CredentialsPort {
     suspend fun loadCredentials(): MiCredentials?
     suspend fun saveCredentials(credentials: MiCredentials)
 
+    /** Replace an existing account's credentials atomically, keeping all sync preferences. */
+    suspend fun renewCredentials(credentials: MiCredentials): Boolean
+
     /**
      * Atomically updates only the stored passToken if the persisted account & passToken
      * still match [expectedUserId] and [expectedOldPassToken] (guards against logout/switch).

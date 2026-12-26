@@ -36,7 +36,22 @@ class CredentialsStore(
         dataStore.data.map { it[REGION_LATEST_EPOCH_KEY] }
 
     override suspend fun saveCredentials(credentials: MiCredentials) {
+        persist(credentials, sameAccountOnly = false)
+    }
+
+    override suspend fun renewCredentials(credentials: MiCredentials): Boolean =
+        persist(credentials, sameAccountOnly = true)
+
+    private suspend fun persist(credentials: MiCredentials, sameAccountOnly: Boolean): Boolean {
+        var written = false
         dataStore.edit { preferences ->
+            if (sameAccountOnly) {
+                if (credentials.userId.isBlank() || credentials.userId != preferences[MI_USER_ID_KEY]) return@edit
+                if (preferences[TOKEN_KEY].isNullOrBlank()) return@edit
+                if (credentials.serviceToken.isBlank() || credentials.ssecurity.isBlank() ||
+                    credentials.passToken.isBlank() || credentials.deviceId.isBlank()
+                ) return@edit
+            }
             // Every persist is either a fresh login or a completed passport refresh, i.e. the
             // moment Xiaomi last rotated our passToken. Stamped so the sync policy can roll
             // the session forward before the server retires the token we now hold.
@@ -64,7 +79,9 @@ class CredentialsStore(
             }
             // Drop legacy manual mode key if present
             preferences.remove(REGION_MODE_KEY)
+            written = true
         }
+        return written
     }
 
     override suspend fun updatePassTokenIfCurrent(

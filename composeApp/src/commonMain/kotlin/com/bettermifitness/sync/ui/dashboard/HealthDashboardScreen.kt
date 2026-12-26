@@ -59,6 +59,7 @@ import kotlin.math.roundToInt
 @Composable
 fun HealthDashboardScreen(
     viewModel: HealthDashboardViewModel,
+    onReLogin: (() -> Unit)?,
     bottomPadding: PaddingValues = PaddingValues(bottom = 104.dp),
     onOpenSiteHub: () -> Unit,
     onOpenDetailedCompare: () -> Unit,
@@ -83,7 +84,7 @@ fun HealthDashboardScreen(
         DashboardHeader(
             selectedDate = state.selectedDate,
             isSyncing = state.isSyncing,
-            onSyncNow = viewModel::syncNow,
+            onSyncNow = if (onReLogin == null) viewModel::syncNow else null,
         )
 
         DateSelectorBar(
@@ -92,7 +93,29 @@ fun HealthDashboardScreen(
             onNext = { viewModel.shiftDate(1) },
         )
 
-        if (!state.bannerMessage.isNullOrBlank()) {
+        if (onReLogin != null) {
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                accentColor = HealthPalette.StepsCoral,
+                cornerRadius = 18.dp,
+                contentPadding = 16.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("小米账号需要重新登录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "本地记录仍可查看。请登录原来的小米账号以保留同步设置。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onReLogin,
+                        enabled = !state.isSyncing,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = HealthPalette.StepsCoral),
+                    ) { Text("重新登录小米账号") }
+                }
+            }
+        } else if (!state.bannerMessage.isNullOrBlank()) {
             LiquidGlassCard(
                 cornerRadius = 18.dp,
                 accentColor = if (state.bannerIsError) MaterialTheme.colorScheme.error else HealthPalette.HubEmerald,
@@ -116,12 +139,14 @@ fun HealthDashboardScreen(
                     onOpenSiteHub = onOpenSiteHub,
                 )
             }
-            EmptyDayGlassCard(
-                selectedDate = state.selectedDate,
-                isSyncing = state.isSyncing,
-                cachedDays = state.localStats.healthDaysCount,
-                onSyncNow = viewModel::syncNow,
-            )
+            if (onReLogin == null) {
+                EmptyDayGlassCard(
+                    selectedDate = state.selectedDate,
+                    isSyncing = state.isSyncing,
+                    cachedDays = state.localStats.healthDaysCount,
+                    onSyncNow = viewModel::syncNow,
+                )
+            }
         } else {
             state.readiness?.let { readiness ->
                 ReadinessHeroGlassCard(
@@ -188,7 +213,7 @@ fun HealthDashboardScreen(
 private fun DashboardHeader(
     selectedDate: String,
     isSyncing: Boolean,
-    onSyncNow: () -> Unit,
+    onSyncNow: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -209,6 +234,7 @@ private fun DashboardHeader(
             )
         }
 
+        if (onSyncNow == null) return@Row
         LiquidGlassPill(
             selected = isSyncing,
             accentColor = HealthPalette.StepsCoral,

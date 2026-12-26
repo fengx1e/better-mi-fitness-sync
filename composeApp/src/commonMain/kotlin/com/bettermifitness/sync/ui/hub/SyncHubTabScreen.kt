@@ -45,6 +45,7 @@ import com.bettermifitness.sync.ui.icons.AppIcons
 @Composable
 fun SyncHubTabScreen(
     homeViewModel: HomeViewModel,
+    onReLogin: (() -> Unit)?,
     siteHubViewModel: SiteHubViewModel,
     bottomPadding: PaddingValues = PaddingValues(bottom = 104.dp),
     onOpenAdvancedSync: () -> Unit,
@@ -125,11 +126,11 @@ fun SyncHubTabScreen(
                 }
 
                 Button(
-                    onClick = {
+                    onClick = onReLogin ?: {
                         homeViewModel.startSyncIfIdle()
                         onOpenAdvancedSync()
                     },
-                    enabled = !homeState.isSyncing && homeState.enabledMetricsCount > 0,
+                    enabled = !homeState.isSyncing && (onReLogin != null || homeState.enabledMetricsCount > 0),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = HealthPalette.StepsCoral),
                     modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -143,7 +144,10 @@ fun SyncHubTabScreen(
                         Spacer(Modifier.size(8.dp))
                         Text("正在同步...", fontWeight = FontWeight.SemiBold)
                     } else {
-                        Text("立即同步全部数据", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (onReLogin != null) "重新登录小米账号" else "立即同步全部数据",
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
 

@@ -40,6 +40,7 @@ class LoginViewModel(
     private val sessionManager: MiSessionManager,
     private val credentialsStore: CredentialsStore,
     private val regionDiscovery: MiRegionDiscovery,
+    private val renewing: Boolean = false,
 ) : ViewModel() {
 
     val uiState: StateFlow<LoginUiState>
@@ -348,7 +349,8 @@ class LoginViewModel(
                 }
                 return@launch
             }
-            credentialsStore.restoreDeviceId(trustedDeviceId)
+            // Keep the current install identity intact until the same account signs in.
+            if (!renewing) credentialsStore.restoreDeviceId(trustedDeviceId)
             if (email.isBlank() || password.isBlank()) {
                 uiState.update {
                     it.copy(
@@ -494,8 +496,20 @@ class LoginViewModel(
             }
             return
         }
-        sessionManager.activate(effective)
-        credentialsStore.saveCredentials(effective)
+        if (renewing) {
+            if (!sessionManager.renewLogin(effective)) {
+                uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "请使用原来的小米账号重新登录。当前账号和同步设置未更改。",
+                    )
+                }
+                return
+            }
+        } else {
+            sessionManager.activate(effective)
+            credentialsStore.saveCredentials(effective)
+        }
         // Pick the health cloud shard that actually holds the newest samples.
         try {
             val discovered = regionDiscovery.discover(effective)

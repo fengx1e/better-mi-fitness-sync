@@ -268,6 +268,7 @@ class SyncCoordinatorTest {
     }
 
     private class FakeCredentials(token: String?) : CredentialsPort {
+        override suspend fun renewCredentials(credentials: MiCredentials) = error("Unexpected renewal")
         override val token: Flow<String?> = MutableStateFlow(token)
         override suspend fun loadCredentials(): MiCredentials? = null
         override suspend fun saveCredentials(credentials: MiCredentials) = Unit

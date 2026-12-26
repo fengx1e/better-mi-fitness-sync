@@ -16,6 +16,7 @@ import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.ui.SyncMetric
 import com.bettermifitness.sync.util.RelativeTime
 import com.mifitness.miclient.api.MiApiException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -155,13 +156,16 @@ class HomeViewModel(
         ),
     )
 
+    private var profileJob: Job? = null
+
     init {
         loadProfile()
         refreshHealthReadiness()
     }
 
     fun loadProfile() {
-        viewModelScope.launch {
+        if (profileJob?.isActive == true || session.needsReLogin.value) return
+        profileJob = viewModelScope.launch {
             if (!session.isActive) {
                 profileErrorState.value = L10n.text(L10n.homeSignedIn)
                 return@launch

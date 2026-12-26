@@ -46,10 +46,13 @@ import com.bettermifitness.sync.ui.settings.SettingsViewModel
 import com.bettermifitness.sync.ui.sync.SyncScreen
 import com.bettermifitness.sync.ui.viewer.HealthDataViewerScreen
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 import org.koin.compose.viewmodel.sharedKoinViewModel
+import org.koin.core.parameter.parametersOf
 
 private object Routes {
     const val HOME = "home"
+    const val RENEW = "renew"
     const val SETTINGS = "settings"
     const val SYNC = "sync"
     const val HEALTH_DATA = "health_data"
@@ -147,6 +150,17 @@ fun NavGraph() {
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }
+                composable(Routes.RENEW) { entry ->
+                    val dashboard: HealthDashboardViewModel = entry.sharedKoinViewModel(navController)
+                    LoginScreen(
+                        viewModel = koinViewModel(viewModelStoreOwner = entry) { parametersOf(true) },
+                        onCancelRenewal = { navController.popBackStack() },
+                        onLoginSuccess = {
+                            dashboard.onLoginRestored()
+                            navController.popBackStack()
+                        },
+                    )
+                }
                 composable(Routes.SETTINGS) { entry ->
                     SettingsScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
@@ -232,6 +246,10 @@ private fun MainLiquidGlassShell(
     val settingsViewModel: SettingsViewModel = entry.sharedKoinViewModel(navController)
 
     val homeState by homeViewModel.uiState.collectAsState()
+    val needsReLogin by koinInject<MiSessionManager>().needsReLogin.collectAsState()
+    val onReLogin: (() -> Unit)? = if (needsReLogin) {
+        { navController.navigate(Routes.RENEW) { launchSingleTop = true } }
+    } else null
     var selectedTab by rememberSaveable { mutableStateOf(MainTabs.OVERVIEW) }
 
     LaunchedEffect(Unit) {
@@ -259,6 +277,7 @@ private fun MainLiquidGlassShell(
             when (selectedTab) {
                 MainTabs.OVERVIEW -> HealthDashboardScreen(
                     viewModel = dashboardViewModel,
+                    onReLogin = onReLogin,
                     bottomPadding = dockBottomPadding,
                     onOpenSiteHub = onOpenSiteHub,
                     onOpenDetailedCompare = onOpenHealthData,
@@ -267,6 +286,7 @@ private fun MainLiquidGlassShell(
 
                 MainTabs.SYNC -> SyncHubTabScreen(
                     homeViewModel = homeViewModel,
+                    onReLogin = onReLogin,
                     siteHubViewModel = siteHubViewModel,
                     bottomPadding = dockBottomPadding,
                     onOpenAdvancedSync = onOpenSync,
