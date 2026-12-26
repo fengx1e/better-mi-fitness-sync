@@ -1,6 +1,9 @@
 package com.bettermifitness.sync.hub
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 data class HubSleepStage(
@@ -77,6 +80,7 @@ data class HubExerciseSet(
     val rpe: Double? = null,
     val startedAtSec: Long? = null,
     val endedAtSec: Long? = null,
+    val completedAtMs: Long? = null,
     val restSeconds: Int = 90,
 )
 
@@ -133,6 +137,8 @@ data class HubTrainingPlan(
     val moveCount: Int = 0,
     val moveNames: List<String> = emptyList(),
     val hasCycle: Boolean = false,
+    val moves: JsonArray? = null,
+    val cycle: JsonElement? = null,
 )
 
 /**
@@ -145,6 +151,8 @@ data class HubGangjiMeta(
     val exportedAtMs: Long = 0L,
     val activeGymName: String? = null,
     val scheduleMethod: String? = null,
+    val schedule: JsonObject? = null,
+    val rotationIndex: Int = 0,
     val fixedWeekPlanRefs: List<Long> = emptyList(),
     val rotateOrderPlanRefs: List<Long> = emptyList(),
     val scheduleExceptions: Map<String, Long> = emptyMap(),
@@ -217,6 +225,51 @@ data class GangjiImportSummary(
     val plansImported: Int,
 )
 
+data class HubSetHeartRate(
+    val avgHr: Double?,
+    val peakHr: Int?,
+    val postRest60sHr: Int?,
+    val hrRecoveryDropBpm: Int?,
+)
+
+/** Sorted, timestamped workout samples. Gaps break the chart instead of interpolating absent readings. */
+data class WorkoutHeartTimeline(
+    val start: Long,
+    val end: Long,
+    val samples: List<Pair<Long, Int>>,
+    val completedSets: List<HubExerciseSet> = emptyList(),
+) {
+    val intervalSec = samples.zipWithNext { a, b -> b.first - a.first }.sorted()
+        .let { if (it.isEmpty()) null else (it[it.size / 2] + it[(it.size - 1) / 2]) / 2.0 }
+    val gapLimitSec = ((intervalSec ?: 60.0) * 1.5).coerceIn(5.0, 90.0)
+    // Put a marker on the line only where there was a reading during the set.
+    // A hollow marker on the time axis represents a missing match, never a synthetic BPM.
+    val markers = completedSets.mapNotNull { set ->
+        val time = set.completedAtMs?.div(1000.0) ?: set.endedAtSec?.toDouble() ?: return@mapNotNull null
+        if (time < start || time >= end + 1.0) return@mapNotNull null
+        val index = samples.binarySearchBy(time.toLong()) { it.first }.let { if (it < 0) -it - 2 else it }
+        val before = samples.getOrNull(index)
+        val after = samples.getOrNull(index + 1)
+        val seconds = set.durationSec?.takeIf { it > 0 } ?: 45
+        val bpm = when {
+            before == null -> null
+            time - before.first < 1 -> before.second.toDouble()
+            after != null && time - before.first <= seconds && after.first - before.first in 1L..gapLimitSec.toLong() ->
+                before.second + (after.second - before.second) * (time - before.first) / (after.first - before.first)
+            else -> null
+        }
+        time.coerceAtMost(end.toDouble()) to bpm
+    }
+    val gaps = buildList {
+        var previous = start
+        for ((ts, _) in samples) {
+            if (ts - previous > gapLimitSec) add(previous to ts)
+            previous = ts
+        }
+        if (end - previous > gapLimitSec) add(previous to end)
+    }
+}
+
 data class HubWorkoutHrPreview(
     val workoutId: String,
     val date: String,
@@ -226,10 +279,12 @@ data class HubWorkoutHrPreview(
     val totalVolumeKg: Double,
     val workingSets: Int = 0,
     val matchedHrSamples: Int,
+    val timeline: WorkoutHeartTimeline? = null,
     val avgHr: Int?,
     val maxHr: Int?,
     val sameDaySleepMinutes: Int?,
     val sameDayRhr: Int?,
     val exerciseSummaries: List<String> = emptyList(),
+    val setHeartRates: Map<Int, HubSetHeartRate> = emptyMap(),
     val sessionNote: String? = null,
 )

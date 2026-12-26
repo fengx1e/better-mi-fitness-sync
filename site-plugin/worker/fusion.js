@@ -4,6 +4,24 @@
  * with Gangji (来硬的/杠迹 v2, exerciseIds=2, planRevision=2) strength-training logs, body measurements & schedule.
  */
 
+// Shared by the standalone and unified workers. Keep the stored snapshot intact for later detail reads.
+function healthExport(snapshot, params) {
+  const from = params.get('from'), to = params.get('to');
+  const hasFrom = isValidDateStr(from), hasTo = isValidDateStr(to);
+  const inRange = day => (!hasFrom || day >= from) && (!hasTo || day <= to);
+  let days = (snapshot.data.days || []).filter(d => inRange(d.date));
+  if (params.get('include_hr') === 'false') {
+    days = days.map(d => {
+      if (!d.heartRate) return d;
+      const { samples, ...heartRate } = d.heartRate;
+      return { ...d, heartRate };
+    });
+  }
+  const workouts = (snapshot.data.workouts || []).filter(w =>
+    inRange(w.date || shanghaiDateFromMs(parseIsoOrEpochSec(w.startedAtSec ?? w.startedAt) * 1000)));
+  return { ok: true, timeZone: 'Asia/Shanghai', exportedAt: snapshot.exportedAt, receivedAt: snapshot.receivedAt, days, workouts };
+}
+
 function buildHrIndex(healthData) {
   const all = [];
   for (const d of healthData?.days || []) {
@@ -137,7 +155,9 @@ function normalizeGangjiWorkout(w) {
         : 0;
       totalVolumeKg += vol;
       const setStartSec = parseIsoOrEpochSec(mark.startedAt ?? mark.startAt ?? mark.start);
-      const setEndSec = parseIsoOrEpochSec(mark.endedAt ?? mark.completedAt ?? mark.at ?? mark.end);
+      const setEndSec = Number.isSafeInteger(mark.at) && mark.at > 0 && mark.at <= 8_640_000_000_000_000
+        ? mark.at / 1000
+        : parseIsoOrEpochSec(mark.endedAt ?? mark.completedAt ?? mark.end);
       const restSec = Number.isFinite(Number(mark.rest ?? mark.restSeconds ?? m.rest))
         ? Number(mark.rest ?? mark.restSeconds ?? m.rest)
         : (w.restSeconds || 90);
@@ -229,7 +249,8 @@ function normalizeHubWorkout(w) {
         rpe: s.rpe ?? null,
         volumeKg: vol,
         startedAtSec: parseIsoOrEpochSec(s.startedAt ?? s.startedAtSec),
-        endedAtSec: parseIsoOrEpochSec(s.endedAt ?? s.endedAtSec ?? s.completedAt),
+        endedAtSec: s.completedAtMs > 0 ? s.completedAtMs / 1000
+          : parseIsoOrEpochSec(s.endedAt ?? s.endedAtSec ?? s.completedAt),
         restSeconds: s.restSeconds ?? 90,
       };
     });
@@ -326,7 +347,7 @@ function buildUnifiedWorkouts(healthData, gangjiData, hrIndex) {
 
   const all = [...structured, ...miOnly].sort((a, b) => b.startedAtSec - a.startedAtSec);
   for (const w of all) {
-    const samples = sliceHr(hrIndex, w.startedAtSec - 60, w.endedAtSec + 120);
+    const samples = sliceHr(hrIndex, w.startedAtSec, w.endedAtSec);
     w.heartRateSummary = summarizeHr(samples);
   }
   return all;
@@ -375,10 +396,27 @@ function extractBodyComposition(healthData, gangjiData) {
   return { count: records.length, latest, records };
 }
 
+// Keep time gaps explicit for clients rendering a sessionTimeline. Never fill them with synthetic HR.
+function sessionCoverage(samples, start, end) {
+  const deltas = samples.slice(1).map((p, i) => p.ts - samples[i].ts).sort((a, b) => a - b);
+  const medianIntervalSec = deltas.length
+    ? (deltas[Math.floor(deltas.length / 2)] + deltas[Math.floor((deltas.length - 1) / 2)]) / 2 : null;
+  const gapLimitSec = Math.min(90, Math.max(5, (medianIntervalSec ?? 60) * 1.5));
+  const gaps = [];
+  let previous = start;
+  for (const {ts} of samples) {
+    if (ts - previous > gapLimitSec) gaps.push({fromSec: previous, toSec: ts});
+    previous = ts;
+  }
+  if (!samples.length || end - previous > gapLimitSec) gaps.push({fromSec: previous, toSec: end});
+  return {start, end, medianIntervalSec, gapLimitSec, gaps};
+}
+
 function matchExerciseHeartRate(workout, hrIndex) {
-  const sessionSamples = sliceHr(hrIndex, workout.startedAtSec - 60, workout.endedAtSec + 180);
+  const sessionSamples = sliceHr(hrIndex, workout.startedAtSec, workout.endedAtSec);
   const sessionSummary = summarizeHr(sessionSamples);
   let exactSetMatches = 0;
+  let timedSets = 0;
   let totalDoneSets = 0;
 
   const exercises = (workout.exercises || []).map(ex => {
@@ -386,7 +424,7 @@ function matchExerciseHeartRate(workout, hrIndex) {
       if (s.done) totalDoneSets++;
       const hasEnd = Number.isFinite(s.endedAtSec) && s.endedAtSec > 0;
       const hasStart = Number.isFinite(s.startedAtSec) && s.startedAtSec > 0;
-      if (!hasStart && !hasEnd) {
+      if (!s.done || (!hasStart && !hasEnd)) {
         return {
           setNumber: s.setNumber,
           weightKg: s.weightKg,
@@ -401,9 +439,10 @@ function matchExerciseHeartRate(workout, hrIndex) {
           hrRecoveryDropBpm: null,
         };
       }
+      timedSets++;
       const winStart = hasStart ? s.startedAtSec : (s.endedAtSec - (s.durationSec || 45));
       const winEnd = hasEnd ? s.endedAtSec : (s.startedAtSec + (s.durationSec || 45));
-      const activeSamples = sliceHr(hrIndex, winStart - 30, winEnd + 30);
+      const activeSamples = sliceHr(hrIndex, winStart, winEnd);
       const restSamples = sliceHr(hrIndex, winEnd + 45, winEnd + 90);
       const activeStats = summarizeHr(activeSamples);
       const postRestHr = restSamples.length
@@ -448,10 +487,13 @@ function matchExerciseHeartRate(workout, hrIndex) {
     sessionHeartRate: sessionSummary,
     miReportedAvgHr: workout.miAvgHr,
     miReportedMaxHr: workout.miMaxHr,
+    matchMode: exactSetMatches ? 'exact_set_timestamps' : timedSets ? 'no_hr_sample_in_window' : 'session_window',
     precisionNote: exactSetMatches > 0
       ? `已按每组时间戳精确匹配 ${exactSetMatches}/${totalDoneSets} 组心率。`
-      : '该次训练未记录单组起止时间戳，已返回完整训练窗口的小米手表连续心率曲线（建议在健身软件中记录单组完成时间戳以获得组间心率回落）。',
+      : timedSets ? '单组执行窗口内没有心率采样，已返回整次训练的心率数据。'
+        : '该次训练未记录单组时间，已按整次训练匹配心率。',
     exercises,
     sessionTimeline: timeline,
+    sessionCoverage: sessionCoverage(sessionSamples, workout.startedAtSec, workout.endedAtSec),
   };
 }

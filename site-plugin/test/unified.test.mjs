@@ -59,7 +59,7 @@ async function gzipJson(obj) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) share single upload key & D1', async () => {
+test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) share single upload key & D1', async () => {
   const db = createMockD1([
     join(distUnified, 'drizzle', '0000_sync.sql'),
     join(distUnified, 'drizzle', '0001_changes.sql'),
@@ -135,7 +135,7 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
         ],
         marks: {
           '1': { t: 'warmup', at: 1765107120000 },
-          '2': { rpe: 8.5, at: 1765108200000 },
+          '2': { rpe: 8.5, at: 1765107600500 },
         },
         notes: { _session: '状态极佳' },
       },
@@ -174,7 +174,9 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
     version: 1,
     exportedAt: 1765112000000,
     merge: true,
+    workouts: [{ id: 'older', date: '2025-12-06', startedAtSec: 1765020600, endedAtSec: 1765021200 }],
     days: [
+      { date: '2025-12-06', steps: 400 },
       {
         date: '2025-12-07',
         steps: 10670,
@@ -199,10 +201,20 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
           avg: 78,
           min: 52,
           max: 162,
-          count: 4,
+          count: 15,
           samples: [
+            [1765106999, 190], // outside the workout
+            [1765110601, 193],
+            [1765107074, 158], // one second before the execution window
+            [1765107075, 120],
             [1765107120, 134],
+            [1765107121, 161], // post-completion spike
+            [1765107165, 119],
+            [1765107210, 112],
+            [1765107211, 95],
             [1765107600, 152],
+            [1765107645, 91], // 44.5s after set 2
+            [1765107660, 120],
             [1765108200, 162],
             [1765108260, 126],
             [1765109000, 128],
@@ -232,6 +244,8 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
   const pulledJson = await pullGangji.json();
   assert.equal(pulledJson.hasData, true);
   assert.equal(pulledJson.backup.history.length, 1);
+  assert.equal(pulledJson.backup.history[0].marks[2].at, 1765107600500);
+  assert.deepEqual(pulledJson.backup.personal.trainingSettings.schedule, gangjiBackup.personal.trainingSettings.schedule);
   assert.equal(pulledJson.backup.personal.measurements[0].bodyFat, 15.8);
 
   // 5. Verify MCP tools/list exposes ALL 44 Gangji tools + 9 Mi Health Fusion tools = 53 unique tools
@@ -251,7 +265,7 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
   assert.equal(names.length, uniqueNames.size, 'No duplicate MCP tool names allowed');
   assert.equal(names.length, 53, `Expected 44 Gangji + 9 Health Hub = 53 tools, got ${names.length}`);
 
-  // 6. Verify a Gangji 0.6.0 tool works (get_overview)
+  // 6. Verify a legacy Gangji v2 tool works (get_overview)
   const ovRes = await mcpCall('tools/call', { name: 'get_overview', arguments: {} });
   const ov = ovRes.result.structuredContent;
   assert.equal(ovRes.result.isError, undefined, `get_overview returned error: ${JSON.stringify(ov)}`);
@@ -261,11 +275,19 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
   const hrFusion = await mcpCall('tools/call', { name: 'get_exercise_heart_rate', arguments: { date: '2025-12-07' } });
   assert.equal(hrFusion.result.structuredContent.sessionHeartRate.maxBpm, 162);
   assert.equal(hrFusion.result.structuredContent.durationMinutes, 55); // 60m - 5m pausedMs!
-  const set2 = hrFusion.result.structuredContent.exercises[0].sets[1];
-  assert.equal(set2.matchMode, 'exact_set_timestamps');
-  assert.equal(set2.peakHr, 162);
-  assert.equal(set2.postRest60sHr, 126);
-  assert.equal(set2.hrRecoveryDropBpm, 36);
+  const fusion = hrFusion.result.structuredContent;
+  assert.equal(fusion.sessionTimeline.length, 13);
+  assert.ok(fusion.sessionCoverage.gaps.some(g => g.fromSec === 1765107211 && g.toSec === 1765107600));
+  assert.deepEqual(fusion.sessionCoverage.gaps.at(-1), {fromSec:1765109000, toSec:1765110600});
+  assert.equal(fusion.matchMode, 'exact_set_timestamps');
+  const [first, second] = fusion.exercises[0].sets;
+  assert.equal(first.matchMode, 'exact_set_timestamps');
+  assert.deepEqual([first.avgHr, first.peakHr, first.postRest60sHr, first.hrRecoveryDropBpm], [127,134,112,22]);
+  assert.deepEqual([second.peakHr, second.postRest60sHr, second.hrRecoveryDropBpm], [152,120,32]);
+  assert.equal(fusion.exercises[1].sets[0].matchMode, 'no_set_timestamp');
+
+  const legacy = await mcpCall('tools/call', { name: 'get_exercise_heart_rate', arguments: { workout_id: 'older' } });
+  assert.equal(legacy.result.structuredContent.matchMode, 'session_window');
 
   const bodyRes = await mcpCall('tools/call', { name: 'get_body_composition_overview', arguments: {} });
   assert.equal(bodyRes.result.structuredContent.latest.bodyFatPct.value, 15.8);
@@ -278,7 +300,12 @@ test('Super Unified Site: Gangji 0.6.0 (44 tools) + Mi Health Hub (9 tools) shar
   }), env);
   assert.equal(revResp.status, 200);
   const revJson = await revResp.json();
+  assert.deepEqual(revJson.workouts, []);
   assert.equal(revJson.days.length, 1);
   assert.equal(revJson.days[0].restingHeartRateBpm, 54);
   assert.equal(revJson.days[0].heartRate.samples, undefined);
+  const full = await worker.fetch(new Request('https://hub.example.com/hub/v1/health/export?from=2025-12-07&to=2025-12-07', {
+    headers: { Authorization: `Bearer ${uploadKey}` },
+  }), env);
+  assert.equal((await full.json()).days[0].heartRate.samples.length, 15);
 });

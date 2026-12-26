@@ -1,0 +1,10 @@
+// Attach the integration fixture only to this test invocation. Production source sets stay intact.
+allprojects { p ->
+    p.afterEvaluate {
+        if (p.path == ':android') {
+            p.android.sourceSets.test.java.srcDir(System.getenv('HUB_TEST_SOURCE'))
+        } else if (p.path == ':composeApp') {
+            p.kotlin.sourceSets.getByName('androidHostTest').kotlin.srcDir(System.getenv('HUB_TEST_SOURCE'))
+        }
+    }
+}

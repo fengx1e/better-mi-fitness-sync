@@ -107,7 +107,7 @@ class HealthDashboardViewModel(
             val meta = localStore.loadGangjiMeta()
             cachedMeta = meta
             val allWorkouts = localStore.loadWorkouts(limit = 30)
-            val previews = aggregator.buildLocalWorkoutHrPreviews(limit = 6)
+            val previews = aggregator.buildLocalWorkoutHrPreviews(limit = 30)
             val dates = allDays.map { it.date }.sortedDescending()
             val currentSel = _uiState.value.selectedDate
             val effectiveDate = when {

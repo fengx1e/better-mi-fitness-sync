@@ -110,7 +110,7 @@ function validateHealthSnapshot(payload, exportedAtHeader) {
 }
 
 function validateGangjiBackup(backup, exportedAtHeader) {
-  if (!isPlainObject(backup) || backup.format !== 'gangji-backup') {
+  if (!isPlainObject(backup) || !['gangji-backup', 'laiyingde-backup'].includes(backup.format)) {
     throw new SyncError('invalid_payload');
   }
   if (Number.isInteger(backup.version) && backup.version > 2) {
@@ -204,27 +204,7 @@ async function handleHubApi(request, db, endpoint) {
       if (request.method !== 'GET') return syncFailure('method_not_allowed');
       const healthSnap = await loadSnapshot(db, 'health');
       if (!healthSnap) return json({ ok: true, timeZone: 'Asia/Shanghai', days: [], workouts: [] });
-      const from = url.searchParams.get('from');
-      const to = url.searchParams.get('to');
-      const includeHr = url.searchParams.get('include_hr') !== 'false';
-      let days = healthSnap.data.days || [];
-      if (from && isValidDateStr(from)) days = days.filter(d => d.date >= from);
-      if (to && isValidDateStr(to)) days = days.filter(d => d.date <= to);
-      if (!includeHr) {
-        days = days.map(d => {
-          if (!d?.heartRate) return d;
-          const { samples: _omit, ...hrSummary } = d.heartRate;
-          return { ...d, heartRate: hrSummary };
-        });
-      }
-      return json({
-        ok: true,
-        timeZone: 'Asia/Shanghai',
-        exportedAt: healthSnap.exportedAt,
-        receivedAt: healthSnap.receivedAt,
-        days,
-        workouts: healthSnap.data.workouts || [],
-      });
+      return json(healthExport(healthSnap, url.searchParams));
     }
 
     if (endpoint === 'hub-gangji-export') {
@@ -239,7 +219,7 @@ async function handleHubApi(request, db, endpoint) {
         hasData: true,
         exportedAt: gangjiSnap.exportedAt,
         receivedAt: gangjiSnap.receivedAt,
-        backup: gangjiSnap.data,
+        backup: { ...gangjiSnap.data, format: url.pathname.endsWith('/laiyingde/export') ? 'laiyingde-backup' : 'gangji-backup' },
       });
     }
 
@@ -262,7 +242,7 @@ async function handleHubApi(request, db, endpoint) {
       if (request.method !== 'PUT') return syncFailure('method_not_allowed');
       const receivedAt = Date.now();
       const { data, compressed } = await parseBodyMaybeGzip(request);
-      validateGangjiBackup(data, request.headers.get('X-Gangji-Exported-At'));
+      validateGangjiBackup(data, request.headers.get('X-LaiYingDe-Exported-At') ?? request.headers.get('X-Gangji-Exported-At'));
       const outcome = await storeSnapshotAtomic(
         db,
         'gangji',

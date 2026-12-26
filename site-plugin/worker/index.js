@@ -136,9 +136,9 @@ export default {
     if (pathname === '/hub/v1/status') return handleHubApi(request, env.DB, 'hub-status');
     if (pathname === '/hub/v1/health') return handleHubApi(request, env.DB, 'hub-health');
     if (pathname === '/hub/v1/health/export') return handleHubApi(request, env.DB, 'hub-export');
-    if (pathname === '/hub/v1/gangji/export') return handleHubApi(request, env.DB, 'hub-gangji-export');
-    if (pathname === '/gangji/v1/status') return handleHubApi(request, env.DB, 'gangji-status');
-    if (pathname === '/gangji/v1/backup') return handleHubApi(request, env.DB, 'gangji-backup');
+    if (pathname === '/hub/v1/gangji/export' || pathname === '/hub/v1/laiyingde/export') return handleHubApi(request, env.DB, 'hub-gangji-export');
+    if (pathname === '/gangji/v1/status' || pathname === '/laiyingde/v1/status') return handleHubApi(request, env.DB, 'gangji-status');
+    if (pathname === '/gangji/v1/backup' || pathname === '/laiyingde/v1/backup') return handleHubApi(request, env.DB, 'gangji-backup');
     if (pathname === adminPath) return handleAdmin(request, env.DB);
     if (pathname === '/' && ['GET', 'HEAD'].includes(request.method)) {
       return html(

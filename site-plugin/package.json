@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test test/hub.test.mjs"
+    "test": "node --test test/hub.test.mjs",
+    "test:integrated": "node scripts/test-integrated.mjs",
+    "test:native": "node scripts/test-integrated.mjs --native"
   }
 }

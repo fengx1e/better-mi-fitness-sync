@@ -181,25 +181,30 @@ class AndroidSiteSyncBridge(context: Context) : SiteSyncBridge {
         } catch (_: Exception) {
             return@withContext SiteSyncResult(false, message = "本地凭据解密失败，请重新保存配置")
         }
-        // Strip personal.name before uploading per Gangji privacy contract
-        val sanitized = try {
-            val obj = JSONObject(rawJson)
-            obj.optJSONObject("personal")?.remove("name")
-            obj.toString()
+        val data = try {
+            JSONObject(rawJson).apply { optJSONObject("personal")?.remove("name") }
         } catch (_: Exception) {
-            rawJson
+            return@withContext SiteSyncResult(false, message = "无法解析训练备份")
         }
-        val gz = gzip(sanitized.toByteArray(StandardCharsets.UTF_8))
-        executeRequest(
-            baseUrl = status.siteUrl,
-            method = "PUT",
-            path = "/gangji/v1/backup",
-            gatewayToken = gw,
-            uploadKey = key,
-            gzippedBody = gz,
-            exportedAtHeaderName = "X-Gangji-Exported-At",
-            exportedAtMs = exportedAtMs,
-        )
+        if (data.optString("format") !in setOf("gangji-backup", "laiyingde-backup")) {
+            return@withContext SiteSyncResult(false, message = "无法识别训练备份格式")
+        }
+        fun send(legacy: Boolean): SiteSyncResult {
+            val name = if (legacy) "gangji" else "laiyingde"
+            data.put("format", "$name-backup")
+            return executeRequest(
+                baseUrl = status.siteUrl,
+                method = "PUT",
+                path = "/$name/v1/backup",
+                gatewayToken = gw,
+                uploadKey = key,
+                gzippedBody = gzip(data.toString().toByteArray(StandardCharsets.UTF_8)),
+                exportedAtHeaderName = if (legacy) "X-Gangji-Exported-At" else "X-LaiYingDe-Exported-At",
+                exportedAtMs = exportedAtMs,
+            )
+        }
+        val result = send(legacy = false)
+        if (result.httpCode == 404) send(legacy = true) else result
     }
 
     override suspend fun pullGangjiBackup(): GangjiPullResult = withContext(Dispatchers.IO) {

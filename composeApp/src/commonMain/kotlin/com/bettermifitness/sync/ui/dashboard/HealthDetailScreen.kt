@@ -576,8 +576,8 @@ private fun BodyDetailContent(state: HealthDashboardUiState) {
 
 @Composable
 private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: String?) {
-    val workout: HubFitnessWorkout? = state.allWorkouts.find { it.id == workoutId } ?: state.allWorkouts.firstOrNull()
-    val preview = state.workoutPreviews.find { it.workoutId == (workout?.id ?: workoutId) } ?: state.workoutPreviews.firstOrNull()
+    val workout: HubFitnessWorkout? = state.allWorkouts.find { it.id == workoutId } ?: state.allWorkouts.firstOrNull()?.takeIf { workoutId == null }
+    val preview = state.workoutPreviews.find { it.workoutId == (workout?.id ?: workoutId) } ?: state.workoutPreviews.firstOrNull()?.takeIf { workout == null && workoutId == null }
 
     if (workout == null && preview == null) {
         LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
@@ -585,16 +585,6 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
         }
         return
     }
-
-    val hrPairs: List<Pair<Long, Int>> = state.recentDays
-        .flatMap { d -> d.heartRate?.samples.orEmpty() }
-        .mapNotNull { tuple ->
-            val ts = tuple.getOrNull(0) ?: return@mapNotNull null
-            val bpm = tuple.getOrNull(1)?.toInt() ?: return@mapNotNull null
-            if (workout != null && ts in (workout.startedAtSec - 60L)..(workout.endedAtSec + 180L)) ts to bpm else null
-        }
-        .sortedBy { it.first }
-    val dayHrValues = hrPairs.map { it.second }
 
     LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.HubEmerald, contentPadding = 20.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -621,12 +611,7 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
         }
     }
 
-    if (dayHrValues.size >= 2) {
-        GlassSectionTitle(title = "训练窗口心率曲线", subtitle = "${dayHrValues.size} 个采样点")
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.HeartRose, contentPadding = 18.dp) {
-            HeartRateSparkline(values = dayHrValues, modifier = Modifier.fillMaxWidth().height(92.dp))
-        }
-    }
+    preview?.timeline?.let { WorkoutHeartChart(it) }
 
     if (workout != null && workout.exercises.isNotEmpty()) {
         val hasSetTimestamps = workout.exercises.any { ex -> ex.sets.any { it.endedAtSec != null && it.endedAtSec > 0L } }
@@ -650,18 +635,6 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
                         )
                     }
                     ex.sets.forEach { s ->
-                        val endTs = s.endedAtSec
-                        val setPeakHr = if (endTs != null && endTs > 0L) {
-                            val winStart = s.startedAtSec ?: (endTs - (s.durationSec ?: 45))
-                            hrPairs.filter { it.first in (winStart - 30L)..(endTs + 30L) }.maxOfOrNull { it.second }
-                        } else {
-                            null
-                        }
-                        val postRestHr = if (endTs != null && endTs > 0L) {
-                            hrPairs.filter { it.first in (endTs + 45L)..(endTs + 90L) }.minOfOrNull { it.second }
-                        } else {
-                            null
-                        }
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -699,15 +672,21 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
                                     color = if (s.done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (setPeakHr != null) {
-                                val recText = if (postRestHr != null) {
-                                    val drop = setPeakHr - postRestHr
-                                    "峰值 $setPeakHr bpm · 休后60秒 $postRestHr bpm · 回落 $drop"
-                                } else {
-                                    "峰值 $setPeakHr bpm"
+                            preview?.setHeartRates?.get(s.setId)?.let { hr ->
+                                val details = buildList {
+                                    hr.avgHr?.let { add("平均 ${DiagnosticAnalyzer.formatDouble1(it)}") }
+                                    hr.peakHr?.let { add("峰值 $it") }
+                                    hr.postRest60sHr?.let { add("休息约 60 秒 $it") }
+                                    hr.hrRecoveryDropBpm?.let { add(if (it >= 0) "回落 $it" else "上升 ${-it}") }
+                                }
+                                val missing = when {
+                                    hr.peakHr == null -> "执行时段心率缺失"
+                                    hr.postRest60sHr == null -> "休息时段心率缺失"
+                                    else -> null
                                 }
                                 Text(
-                                    text = recText,
+                                    text = listOfNotNull(details.takeIf { it.isNotEmpty() }?.joinToString(" · ", postfix = " bpm"), missing)
+                                        .joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = HealthPalette.HeartRose,
                                 )

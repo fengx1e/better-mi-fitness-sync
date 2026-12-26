@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { trainingRoot } from '../scripts/training-root.mjs';
+import { readFileSync } from 'node:fs';
+import { runNative } from './native/run.mjs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -8,7 +10,7 @@ import vm from 'node:vm';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const distUnified = resolve(here, '..', 'dist-unified');
-const gangjiHealthHubJs = 'D:/Documents/ChatGPT/.codex/worktrees/health-hub-v1/gangji/android/src/main/assets/health-hub.js';
+const gangjiHealthHubJs = join(trainingRoot(), 'android/src/main/assets/health-hub.js');
 
 function createMockD1(sqlFiles) {
   const sqlite = new DatabaseSync(':memory:');
@@ -60,7 +62,7 @@ async function gzipJson(obj) {
 }
 
 /**
- * Mirrors `com.strengthvela.training.HealthHub.Query.extract` from Gangji Android
+ * Mirrors `com.laiyingde.training.HealthHub.Query.extract` from Gangji Android
  * byte-for-byte so we verify the live wire response from `/hub/v1/health/export`.
  */
 function simulateGangjiJavaExtract(response, from, to, start, end) {
@@ -106,7 +108,7 @@ function simulateGangjiJavaExtract(response, from, to, start, end) {
   return out;
 }
 
-test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Gangji health-hub-v1 <-> ChatGPT MCP', async () => {
+test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v2 <-> ChatGPT MCP', async () => {
   const db = createMockD1([
     join(distUnified, 'drizzle', '0000_sync.sql'),
     join(distUnified, 'drizzle', '0001_changes.sql'),
@@ -303,10 +305,10 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Gangji heal
   };
 
   const gangjiBackup = {
-    format: 'gangji-backup',
+    format: 'laiyingde-backup',
     version: 2,
     exportedAt,
-    app: { version: '0.6.0', code: 60, exerciseIds: 2, planRevision: 2 },
+    app: { version: '0.6.4', code: 35, exerciseIds: 2, planRevision: 2 },
     templates: [
       {
         name: '推日',
@@ -334,39 +336,50 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Gangji heal
   };
 
   // Verify privacy guard rejects personal.name with 400
-  const badPrivacyResp = await worker.fetch(new Request('https://hub.example.com/gangji/v1/backup', {
+  const badPrivacyResp = await worker.fetch(new Request('https://hub.example.com/laiyingde/v1/backup', {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${uploadKey}`,
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Encoding': 'gzip',
-      'X-Gangji-Exported-At': String(exportedAt),
+      'X-LaiYingDe-Exported-At': String(exportedAt),
     },
     body: await gzipJson({ ...gangjiBackup, personal: { ...gangjiBackup.personal, name: '不应上传昵称' } }),
   }), env);
   assert.equal(badPrivacyResp.status, 400);
 
-  // Valid Gangji v2 backup upload
-  const putGangji = await worker.fetch(new Request('https://hub.example.com/gangji/v1/backup', {
+  // With native integration enabled, use the phone's real Java serializer, gzip and response parser.
+  const native = process.env.HUB_NATIVE_E2E === '1';
+  let uploadBody, phone;
+  if (native) {
+    const dir = runNative('phone', { recExport, hrExport, gangjiBackup });
+    phone = JSON.parse(readFileSync(join(dir, 'phone.json'), 'utf8'));
+    assert.deepEqual(phone.recovery, gangjiRecoveryObj);
+    assert.deepEqual(phone.chart, gangjiWorkoutHrObj);
+    uploadBody = readFileSync(join(dir, 'backup.gz'));
+  } else {
+    uploadBody = await gzipJson(gangjiBackup);
+  }
+  const putGangji = await worker.fetch(new Request('https://hub.example.com/laiyingde/v1/backup', {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${uploadKey}`,
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Encoding': 'gzip',
-      'X-Gangji-Exported-At': String(exportedAt),
+      'X-LaiYingDe-Exported-At': String(exportedAt),
     },
-    body: await gzipJson(gangjiBackup),
+    body: uploadBody,
   }), env);
   assert.equal(putGangji.status, 200);
 
   // Stale timestamp MUST be rejected with 409
-  const staleResp = await worker.fetch(new Request('https://hub.example.com/gangji/v1/backup', {
+  const staleResp = await worker.fetch(new Request('https://hub.example.com/laiyingde/v1/backup', {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${uploadKey}`,
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Encoding': 'gzip',
-      'X-Gangji-Exported-At': String(exportedAt - 5000),
+      'X-LaiYingDe-Exported-At': String(exportedAt - 5000),
     },
     body: await gzipJson({ ...gangjiBackup, exportedAt: exportedAt - 5000 }),
   }), env);
@@ -380,12 +393,26 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Gangji heal
   assert.equal(pullResp.status, 200);
   const pulled = await pullResp.json();
   assert.equal(pulled.hasData, true);
+  const modern = await worker.fetch(new Request('https://hub.example.com/hub/v1/laiyingde/export', {
+    headers: { Authorization: 'Bearer ' + uploadKey },
+  }), env);
+  const modernBackup = (await modern.json()).backup;
+  assert.equal(modernBackup.format, 'laiyingde-backup');
+  assert.equal(pulled.backup.format, 'gangji-backup');
+  assert.deepEqual({ ...modernBackup, format: 'gangji-backup' }, pulled.backup);
+  for (const prefix of ['gangji', 'laiyingde']) {
+    const status = await worker.fetch(new Request('https://hub.example.com/' + prefix + '/v1/status', {
+      headers: { Authorization: 'Bearer ' + uploadKey },
+    }), env);
+    assert.equal((await status.json()).exportedAt, exportedAt);
+  }
+  if (native) runNative('hub', { modernBackup, legacyBackup: pulled.backup, days: hrExport.days });
   assert.equal(pulled.backup.history[0].marks['2'].at, set2AtSec * 1000);
   assert.equal(pulled.backup.history[0].kept[0].key, 'lyd_0300');
   assert.equal(pulled.backup.history[0].notes._session, '跨午夜训练，状态在线');
 
   // --- 4. Render LIVE Site responses through Gangji's ACTUAL `health-hub.js` UI module! ---
-  if (existsSync(gangjiHealthHubJs)) {
+  {
     const domNodes = new Map();
     const FakeDate = class extends Date {
       constructor(...args) { super(...(args.length ? args : [1765090000000])); }
@@ -393,7 +420,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Gangji heal
     };
     const sandbox = {
       Date: FakeDate,
-      GangjiLang: { lang: 'zh' },
+      LaiyingdeLang: { lang: 'zh' },
       document: {
         getElementById(id) {
           if (!domNodes.has(id)) domNodes.set(id, { innerHTML: '' });
@@ -413,18 +440,18 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Gangji heal
     };
 
     // 4a. Recovery slot + live Site response -> renders sleep, RHR delta, and 1-tap weight import button
-    sandbox.GangjiHealth.slot(model, send, null);
+    sandbox.LaiyingdeHealth.slot(model, send, null);
     assert.equal(requests.length, 1);
-    sandbox.GangjiHealth.receive(requests[0].payload.requestId, gangjiRecoveryObj);
+    sandbox.LaiyingdeHealth.receive(requests[0].payload.requestId, phone?.recovery ?? gangjiRecoveryObj);
     const recHtml = domNodes.get('hub-' + requests[0].payload.requestId).innerHTML;
     assert.match(recHtml, /昨晚睡眠 8\.0 h/);
     assert.match(recHtml, /晨起静息心率 54 bpm（较7日均值低2）/);
     assert.match(recHtml, /导入今日体重 74\.4 kg/);
 
     // 4b. Midnight workout HR chart slot + live Site response -> renders SVG curve, gap hatch, and 3 completed set dots
-    sandbox.GangjiHealth.slot(model, send, workoutRecord);
+    sandbox.LaiyingdeHealth.slot(model, send, workoutRecord);
     assert.equal(requests.length, 2);
-    sandbox.GangjiHealth.receive(requests[1].payload.requestId, gangjiWorkoutHrObj);
+    sandbox.LaiyingdeHealth.receive(requests[1].payload.requestId, phone?.chart ?? gangjiWorkoutHrObj);
     const chartHtml = domNodes.get('hub-' + requests[1].payload.requestId).innerHTML;
     assert.match(chartHtml, /23:40 – 00:30/);
     assert.match(chartHtml, /峰值 166 bpm/);
@@ -465,7 +492,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Gangji heal
   assert.equal(queued.changes[0].type, 'saveTemplate');
   assert.equal(queued.changes[0].newName, '上肢推力A');
 
-  const phoneReport = await worker.fetch(new Request('https://hub.example.com/gangji/v1/changes', {
+  const phoneReport = await worker.fetch(new Request('https://hub.example.com/laiyingde/v1/changes', {
     method: 'POST',
     headers: { Authorization: `Bearer ${uploadKey}`, 'Content-Type': 'application/json; charset=utf-8' },
     body: JSON.stringify({
@@ -473,6 +500,10 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Gangji heal
     }),
   }), env);
   assert.equal(phoneReport.status, 200);
+  const afterReport = await worker.fetch(new Request('https://hub.example.com/gangji/v1/changes', {
+    headers: { Authorization: 'Bearer ' + uploadKey },
+  }), env);
+  assert.deepEqual((await afterReport.json()).changes, []);
 
   // 5b. Exercise ALL 9 Mi Health & HR Fusion MCP tools on the live unified snapshot
   const healthSummary = await mcpCall('tools/call', { name: 'get_health_summary', arguments: { from: '2025-12-01', to: '2025-12-07' } });
