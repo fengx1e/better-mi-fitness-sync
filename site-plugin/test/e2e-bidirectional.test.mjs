@@ -97,6 +97,7 @@ function simulateGangjiJavaExtract(response, from, to, start, end) {
   }
   if (end > 0) {
     out.samples = [...samples.entries()].sort((a, b) => a[0] - b[0]);
+    out.sport = false;
   } else if (rates.has(to)) {
     const today = rates.get(to);
     out.rhr = today;
@@ -435,6 +436,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
     const send = (cmd, payload) => requests.push({ cmd, payload });
     const model = {
       cloudSync: { enabled: true },
+      workoutHeart: { source: 'site' },
       app: { localOnly: false },
       personal: { measurements: gangjiBackup.personal.measurements }, // has Dec 6 only, NOT Dec 7
     };
@@ -456,9 +458,12 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
     assert.match(chartHtml, /23:40 – 00:30/);
     assert.match(chartHtml, /峰值 166 bpm/);
     assert.match(chartHtml, /class="hub-gap"/, 'Should visually hatch the 23:52-23:59 sampling gap');
-    assert.match(chartHtml, /<title>23:50<\/title>/, 'Set 1 completed dot rendered');
-    assert.match(chartHtml, /<title>00:10<\/title>/, 'Set 2 completed dot rendered');
-    assert.match(chartHtml, /<title>00:20<\/title>/, 'Kept[] set 3 completed dot rendered');
+    assert.doesNotMatch(chartHtml, /data-hr-marker/, 'The full chart is an overview');
+    const action = i => domNodes.get('hub-' + requests[1].payload.requestId + '-ex-' + i).innerHTML;
+    assert.match(action(1), /<title>第 1 组 · 23:50:00 完成/);
+    assert.match(action(1), /<title>第 2 组 · 00:10:00 完成/);
+    assert.match(action(0), /<title>第 1 组 · 00:20:00 完成/);
+    assert.doesNotMatch(action(0), /23:50:00 完成/);
   }
 
   // --- 5. Direction C: ChatGPT MCP (53 tools) + LaiYingDe Write-Back Queue + All 9 Health Fusion Tools ---
@@ -550,4 +555,49 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
   assert.equal(statusTool.result.isError, undefined);
   assert.equal(statusTool.result.structuredContent.health.daysCount, 7);
   assert.equal(statusTool.result.structuredContent.gangji.workoutsCount, 1);
+
+  // Same session, now with a cross-midnight watch record. Its hole at set 2
+  // must stay empty despite the old daily reading of 166 at exactly that time.
+  const sport = structuredClone(miPayload);
+  sport.exportedAt++;
+  const sportDays = sport.days.slice(-2);
+  sportDays[0].sportHeartRateChecked = true;
+  sportDays[0].miWorkouts = [{
+    id:'night', name:'测试运动', sportType:'indoor',
+    startEpochSec:startSec-60, endEpochSec:endSec+60, durationSec:endSec-startSec+120,
+    heartRateRuns:[
+      {startEpochSec:startSec-1, bpm:[233,94]},
+      {startEpochSec:set1AtSec-1, bpm:[153,141]},
+      {startEpochSec:set1AtSec+60, bpm:[97]},
+      {startEpochSec:keptAtSec, bpm:[149]},
+      {startEpochSec:endSec, bpm:[103,234]},
+    ],
+  }];
+  const uploaded = await worker.fetch(new Request('https://hub.example.com/hub/v1/health', {
+    method:'PUT', headers:{ Authorization:'Bearer '+uploadKey, 'Content-Type':'application/json',
+      'Content-Encoding':'gzip', 'X-Hub-Exported-At':String(sport.exportedAt) },
+    body:await gzipJson(sport),
+  }), env);
+  assert.equal(uploaded.status, 200);
+  const detail = await worker.fetch(new Request(
+    'https://hub.example.com/hub/v1/health/export?from=2025-12-06&to=2025-12-07&include_hr=true', {
+    headers:{ Authorization:'Bearer '+uploadKey },
+  }), env);
+  assert.equal(detail.status, 200);
+  const sportExport = await detail.json();
+  const expected = [[startSec,94],[set1AtSec-1,153],[set1AtSec,141],[set1AtSec+60,97],[keptAtSec,149],[endSec,103]];
+  assert.deepEqual(sportExport.workoutHeartRate[0].samples.slice(1,-1),expected);
+  const result = (await mcpCall('tools/call', {name:'get_exercise_heart_rate',arguments:{date:'2025-12-06'}}))
+    .result.structuredContent;
+  assert.deepEqual(result.sessionTimeline.map(s => [s.epochSec,s.bpm]), expected);
+  const sets = result.exercises.flatMap(e => e.sets);
+  const first = sets.find(s => s.setId === 1), second = sets.find(s => s.setId === 2);
+  assert.deepEqual([first.completionHr, first.peakHr, first.postRest60sHr, first.hrRecoveryDropBpm], [141,153,97,56]);
+  assert.deepEqual([second.completionHr, second.peakHr, second.postRest60sHr], [null,null,null]);
+  if (native) {
+    const dir = runNative('phone', { recExport, hrExport:sportExport, gangjiBackup });
+    const modern = JSON.parse(readFileSync(join(dir, 'phone.json'), 'utf8'));
+    assert.deepEqual(modern.chart, {sport:true,samples:expected});
+    runNative('hub', { modernBackup, legacyBackup:pulled.backup, days:sportDays, sport:true });
+  }
 });

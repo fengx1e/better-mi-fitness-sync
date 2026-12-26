@@ -10,6 +10,7 @@
   - 基于 ChatGPT Sites 原生 D1 SQLite（最高 10 GB）托管 **10 个全北京时间（`Asia/Shanghai`, UTC+8）MCP 工具**，彻底摆脱 ChatGPT Health 的 `UTC-8` 切日与凌晨 04:00 睡眠截断；
   - 采用与 **「来硬的」** 一致的私有 Sites 双层鉴权（`OAI-Sites-Authorization` 网关令牌 + `/manage/sync` 生成的 SHA-256 `Authorization` 上传密钥）；
   - 原生兼容 `PUT /hub/v1/health`（小米健康 gzip 增量合并上传）、`PUT /laiyingde/v1/backup`（「来硬的」 `v1/v2` 备份直传）与 `GET /hub/v1/health/export`（供健身软件回读清洗后心率/睡眠/步数）；
+  - 同一手机上的「来硬的」可在「我的 → 显示训练心率」主动开启本机读取。总览展示训练全程，动作图标出每组完成时刻，缺失时段断线。详见[本机直连与站点协议](docs/laiyingde-integration-spec.md)。
   - 自动按时间轴融合「来硬的」力量训练与小米手表心率。训练记录包含单组完成时间、对应时段有实测心率时，可分析单组峰值和休息 60 秒后的心率回落（`get_exercise_heart_rate`）。
 - **Android 端重构与防掉登录修复**：
   - 移植上游 PR #69 核心保活修复：收到小米旋转后的新 `passToken` 立刻在 `NonCancellable` 中原子落盘，并修复 `DiagnosticInspector` 并发多次刷新问题；

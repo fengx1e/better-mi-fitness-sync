@@ -12,9 +12,13 @@
 
 - `GET /hub/v1/laiyingde/export` 返回 `laiyingde-backup`。旧地址 `GET /hub/v1/gangji/export` 仅把外层标识改为 `gangji-backup`，兼容旧中枢。训练主键沿用 `gangji:<session>`，同一训练只保留一份。
 - `GET /hub/v1/health/export` 支持北京时间日期范围与 `include_hr=false`。未升级的原版训练站点返回 404 时，手机隐藏健康区域。新手机向旧站点同步时，仅在新同步路径返回 404 后改用旧路径、旧请求头和备份标识。
+- 有运动明细时，`include_hr=true` 额外返回 `workoutHeartRate`。按秒合并与训练时间重叠的部分，空列表保留缺失。旧版全天数据仍可读取。`include_hr=false` 同时省略运动明细和全天心率数组。
+- 两款 Android App 在同一手机上可直接读取运动心率，打开「来硬的 → 我的 → 显示训练心率」即可。此功能不依赖 Site，也不启用云同步。
 - 先更新二合一站点，再升级中枢和「来硬的」。沿用原来的网关令牌、上传密钥和同步设置。只有开启「同步训练设置」才会上传排程。
 
 详见[双向对接与心率匹配说明](../docs/laiyingde-integration-spec.md)。
+
+查询单组指标时可向 `get_exercise_heart_rate` 传入 `timeline_limit: 0` 以省略大数组。逐秒查看时可传入 `timeline_limit`（1 至 1000）和 `timeline_offset`，按 `sessionTimelinePage.nextOffset` 继续取下一页。省略这两个参数时仍返回完整曲线。分页只影响输出的采样列表，所有统计与缺口判断始终使用完整数据。
 
 ### 本地三端回归
 

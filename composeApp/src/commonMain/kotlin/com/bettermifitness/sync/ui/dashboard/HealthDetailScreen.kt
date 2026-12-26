@@ -615,10 +615,14 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
     preview?.timeline?.let { WorkoutHeartChart(it) }
 
     if (workout != null && workout.exercises.isNotEmpty()) {
-        val hasSetTimestamps = workout.exercises.any { ex -> ex.sets.any { it.endedAtSec != null && it.endedAtSec > 0L } }
+        val hasSetTimestamps = workout.exercises.any { ex ->
+            ex.sets.any { it.done && ((it.completedAtMs ?: 0L) > 0L || (it.endedAtSec ?: 0L) > 0L) }
+        }
+        val hasSetReadings = preview?.setHeartRates?.values?.any { it.peakHr != null } == true
+        val chart = preview?.timeline?.takeIf { it.samples.isNotEmpty() }
         GlassSectionTitle(
             title = "动作与组明细",
-            subtitle = if (hasSetTimestamps) "${workout.exercises.size} 个动作 · 含单组心率" else "${workout.exercises.size} 个动作",
+            subtitle = if (hasSetReadings) "${workout.exercises.size} 个动作 · 含单组心率" else "${workout.exercises.size} 个动作",
         )
         workout.exercises.forEach { ex ->
             LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, contentPadding = 16.dp) {
@@ -635,9 +639,9 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    val slices = remember(preview?.timeline, ex) { preview?.timeline?.slicesFor(ex).orEmpty() }
+                    val slices = remember(chart, ex) { chart?.slicesFor(ex).orEmpty() }
                     slices.forEach { WorkoutHeartChart(it, exercise = true) }
-                    if (hasSetTimestamps && slices.isEmpty() && ex.sets.any { it.done }) {
+                    if (chart != null && hasSetTimestamps && slices.isEmpty() && ex.sets.any { it.done }) {
                         Text("该动作未记录组完成时间", style = MaterialTheme.typography.labelSmall)
                     }
                     ex.sets.forEach { s ->
@@ -683,7 +687,7 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
                                 Text(at?.let { clockLabel(it,true) + " 完成" } ?: "完成时间缺失",
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            preview?.setHeartRates?.get(s.setId)?.let { hr ->
+                            preview?.setHeartRates?.get(s.setId)?.takeIf { chart != null }?.let { hr ->
                                 val details = buildList {
                                     hr.avgHr?.let { add("平均 ${DiagnosticAnalyzer.formatDouble1(it)}") }
                                     hr.peakHr?.let { add("峰值 $it") }

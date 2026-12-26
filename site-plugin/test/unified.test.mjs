@@ -312,4 +312,95 @@ test('Super Unified Site: legacy LaiYingDe v2 (44 tools) + Mi Health Hub (9 tool
     headers: { Authorization: `Bearer ${uploadKey}` },
   }), env);
   assert.equal((await full.json()).days[0].heartRate.samples.length, 15);
+
+  const upload = async payload => {
+    const resp = await worker.fetch(new Request('https://hub.example.com/hub/v1/health', {
+      method:'PUT', headers:{Authorization:'Bearer ' + uploadKey,'Content-Type':'application/json',
+        'Content-Encoding':'gzip','X-Hub-Exported-At':String(payload.exportedAt)},body:await gzipJson(payload),
+    }), env);
+    assert.equal(resp.status, 200);
+  };
+  const readDay = async include => {
+    const resp = await worker.fetch(new Request(
+      'https://hub.example.com/hub/v1/health/export?from=2025-12-07&to=2025-12-07&include_hr=' + include,
+      {headers:{Authorization:'Bearer ' + uploadKey}}), env);
+    assert.equal(resp.status, 200);
+    return resp.json();
+  };
+  const timed = async id => (await mcpCall('tools/call', {
+    name:'get_exercise_heart_rate', arguments:{workout_id:id},
+  })).result.structuredContent;
+  const t = 1765107000, midnight = 1765036800;
+  const watch = (id, a, b, runs) => ({id, startEpochSec:a, endEpochSec:b, avgHr:201, maxHr:222,
+    heartRateRuns:runs.map(([startEpochSec,...bpm]) => ({startEpochSec,bpm}))});
+  const modern = structuredClone(miPayload);
+  ++modern.exportedAt;
+  modern.days[0].miWorkouts = [watch('midnight',midnight-60,midnight+120,[[midnight-1,87,90,95]])];
+  modern.days[1].sportHeartRateChecked = true;
+  modern.days[1].miWorkouts = [
+    watch('adjacent',t-20,t,[[t,209]]),
+    watch('short',t+45,t+240,[[t+10,212],[t+119,134,148,0,109],[t+180,98]]),
+    watch('late',t+603,t+900,[[t+600,178],[t+604,123,126]]),
+    watch('extended',t+3300,t+21800,[[t+3600,116,220]]),
+    watch('unrelated',t+3650,t+3750,[[t+3650,232]]),
+  ];
+  await upload(modern);
+  const light = await readDay(false);
+  assert.ok(!JSON.stringify(light).includes('"samples"') && !JSON.stringify(light).includes('"heartRateRuns"'));
+  assert.equal(light.workoutHeartRate, undefined);
+  const rich = await readDay(true);
+  assert.equal(rich.days[0].heartRate.samples.length, 15);
+  assert.equal(rich.days[0].miWorkouts[1].heartRateRuns, undefined);
+  assert.deepEqual(rich.workoutHeartRate[0].samples, [[midnight,90],[midnight+1,95]]);
+  const precise = await timed('sess-unified-1');
+  const byDay = await mcpCall('tools/call', {name:'get_exercise_heart_rate',arguments:{date:'2025-12-07'}});
+  assert.equal(byDay.result.structuredContent.workoutId, precise.workoutId);
+  assert.equal((await timed('unrelated')).sessionHeartRate.maxBpm,232);
+  assert.deepEqual(precise.matchedMiWorkoutIds, ['short','late','extended']);
+  assert.equal(precise.heartRateSource, 'sport_record');
+  assert.deepEqual(precise.sessionTimeline.map(x => x.bpm), [134,148,109,98,123,126,116]);
+  assert.equal(precise.sessionHeartRate.maxBpm,148);
+  assert.equal(precise.sessionCoverage.gapLimitSec,1);
+  assert.equal(precise.miReportedMaxHr,null);
+  assert.equal(precise.sessionCoverage.gaps[0].toSec, t+119);
+  const [hit, hole] = precise.exercises[0].sets;
+  assert.deepEqual([hit.completionHr,hit.peakHr,hit.postRest60sHr,hit.hrRecoveryDropBpm],[148,148,98,50]);
+  assert.deepEqual([hole.completedAtMs,hole.completionHr,hole.peakHr,hole.postRest60sHr],
+    [1765107600500,null,null,null]);
+  assert.equal((await timed('older')).sessionHeartRate, null);
+  assert.match((await timed('older')).precisionNote, /没有匹配/);
+  // A partial upload without the record must preserve the previous runs.
+  await upload({...miPayload,exportedAt:modern.exportedAt+1});
+  assert.equal((await timed('sess-unified-1')).sessionHeartRate.sampleCount,7);
+
+  // One hour at 1 Hz. Page only the optional series, never the calculations.
+  const dense = structuredClone(modern);
+  dense.merge = false;
+  dense.exportedAt += 2;
+  const longWatch = watch('dense',t-3600,t+7200,[]);
+  longWatch.heartRateRuns = [{startEpochSec:t-1,bpm:Array.from({length:3603},(_,i)=>i===121?178:112)}];
+  dense.days[1].miWorkouts = [longWatch];
+  await upload(dense);
+  const whole = await timed('sess-unified-1');
+  assert.equal(whole.sessionTimeline.length,3601);
+  assert.equal(whole.sessionHeartRate.maxBpm,178);
+  const getPage = async (timeline_offset,timeline_limit) => (await mcpCall('tools/call',{
+    name:'get_exercise_heart_rate',arguments:{workout_id:'sess-unified-1',timeline_offset,timeline_limit},
+  })).result;
+  const summary = (await getPage(0,0)).structuredContent;
+  assert.deepEqual(summary.exercises,whole.exercises);
+  assert.deepEqual(summary.sessionTimeline,[]);
+  assert.equal(summary.sessionTimelinePage.total,3601);
+  const joined = [];
+  for (let offset=0;offset!=null;) {
+    const part = (await getPage(offset,1000)).structuredContent;
+    assert.deepEqual(part.sessionHeartRate,whole.sessionHeartRate);
+    assert.deepEqual(part.sessionCoverage,whole.sessionCoverage);
+    assert.deepEqual(part.exercises,whole.exercises);
+    joined.push(...part.sessionTimeline);
+    offset = part.sessionTimelinePage.nextOffset;
+  }
+  assert.deepEqual(joined,whole.sessionTimeline);
+  assert.equal((await getPage(-1,10)).isError,true);
+  assert.equal((await getPage(0,1001)).isError,true);
 });

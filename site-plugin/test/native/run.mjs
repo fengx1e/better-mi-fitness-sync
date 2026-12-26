@@ -21,7 +21,8 @@ export function runNative(target, fixture) {
   if (process.platform === 'win32') {
     const cmd = phone ? './gradlew.bat' : 'gradle.bat';
     execFileSync('powershell.exe', ['-NoProfile', '-Command',
-      `& ${cmd} --offline --no-configuration-cache -I $env:HUB_INIT $env:HUB_TASK --tests '*SiteRoundTripTest' --rerun; exit $LASTEXITCODE`], options);
+      // A daemon inheriting the Node test worker's output pipe can keep the runner alive on Windows.
+      `& ${cmd} --offline --no-daemon --no-configuration-cache -I $env:HUB_INIT $env:HUB_TASK --tests '*SiteRoundTripTest' --rerun; exit $LASTEXITCODE`], options);
   } else {
     execFileSync(phone ? './gradlew' : 'gradle', ['--offline', '--no-configuration-cache',
       '-I', env.HUB_INIT, test, '--tests', '*SiteRoundTripTest', '--rerun'], options);

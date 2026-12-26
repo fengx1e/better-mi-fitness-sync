@@ -96,7 +96,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
     if (!existing || !Array.isArray(existing.days)) return incoming;
     const dayMap = new Map();
     for (const d of existing.days) if (d && typeof d.date === 'string') dayMap.set(d.date, d);
-    for (const d of incoming.days || []) if (d && typeof d.date === 'string') dayMap.set(d.date, d);
+    for (const d of incoming.days || []) if (d && typeof d.date === 'string') dayMap.set(d.date, mergeSportDay(dayMap.get(d.date), d));
     const mergedDays = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
     const workoutMap = new Map();
     for (const w of existing.workouts || []) if (w && w.id) workoutMap.set(String(w.id), w);
@@ -206,7 +206,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
       description: '将「来硬的」力量训练动作/组数据与小米手表同期心率样本对齐。返回整次训练曲线、采样均值和峰值。单组分析需有完成时间和对应时段的心率样本。',
       inputSchema: {
         type: 'object',
-        properties: { workout_id: { type: 'string' }, date: dateProp },
+        properties: { workout_id: { type: 'string' }, date: dateProp, ...exerciseTimelineOptions },
         additionalProperties: false,
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -294,7 +294,8 @@ const __MI_HUB__ = (function (gangjiDeps) {
     const daysList = (healthData?.days || []).slice().sort((a, b) => a.date.localeCompare(b.date));
     const availableDates = daysList.map(d => d.date);
     const hrIndex = buildHrIndex(healthData);
-    const unifiedWorkouts = buildUnifiedWorkouts(healthData, gangjiData, hrIndex);
+    const sportIndex = sportIndexFor(healthData);
+    const unifiedWorkouts = buildUnifiedWorkouts(healthData, gangjiData, hrIndex, sportIndex);
     const bodyComp = extractBodyComposition(healthData, gangjiData);
 
     if (name === 'get_health_sync_status') {
@@ -465,11 +466,9 @@ const __MI_HUB__ = (function (gangjiDeps) {
     }
 
     if (name === 'get_exercise_heart_rate') {
-      const target = args.workout_id
-        ? unifiedWorkouts.find(w => w.id === args.workout_id || w.sessionId === args.workout_id)
-        : (args.date ? unifiedWorkouts.find(w => w.date === args.date) : unifiedWorkouts[0]);
+      const target = selectExerciseWorkout(unifiedWorkouts, args);
       if (!target) throw new ToolError('NOT_FOUND', '未找到对应的训练记录。');
-      return matchExerciseHeartRate(target, hrIndex);
+      return matchExerciseHeartRate(target, hrIndex, sportIndex, args);
     }
 
     if (name === 'get_health_workout_fusion') {

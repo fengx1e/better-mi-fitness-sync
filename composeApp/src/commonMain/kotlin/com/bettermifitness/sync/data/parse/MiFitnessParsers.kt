@@ -488,7 +488,7 @@ object MiFitnessParsers {
             val protoType = payload["proto_type"]?.jsonPrimitive?.intOrNull
                 ?: payload["sport_type"]?.jsonPrimitive?.intOrNull
             val did = payload["did"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                ?: entry.sid?.takeIf { it.isNotBlank() }
+                ?: entry.sid?.takeIf { it.isNotBlank() && it != "null" }
             val tz = payload.miTimezoneOrNull()?.takeIf { it in -56..56 }
                 ?: entry.zoneOffset?.let {
                     when {

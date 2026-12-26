@@ -22,6 +22,7 @@ class MiFitnessParsersTest {
         val session = assertNotNull(MiFitnessParsers.parseWorkout(row))
         assertEquals(row.time + 123, session.endTime)
         assertEquals("test-watch", session.gpsDeviceSid)
+        assertEquals(null, MiFitnessParsers.parseWorkout(row.copy(sid = "null"))?.gpsDeviceSid)
         assertEquals(row.time - 1, session.gpsTimestampSec)
         assertEquals(32, session.gpsTzIn15Min)
         assertEquals(8, session.gpsProtoType)

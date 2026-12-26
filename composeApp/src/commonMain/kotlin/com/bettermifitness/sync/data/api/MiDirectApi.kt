@@ -11,7 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -138,7 +140,7 @@ class MiDirectApi(private val client: MiDataClient) {
                 val valueEl = obj["value"]
                 val valueStr = when {
                     valueEl == null -> ""
-                    valueEl.jsonPrimitive.isString -> valueEl.jsonPrimitive.content
+                    valueEl is JsonPrimitive -> valueEl.contentOrNull.orEmpty()
                     else -> valueEl.toString()
                 }
                 all += SportRecordEntry(
@@ -146,7 +148,7 @@ class MiDirectApi(private val client: MiDataClient) {
                     time = obj["time"]?.jsonPrimitive?.long ?: 0,
                     value = valueStr,
                     category = obj["category"]?.jsonPrimitive?.content,
-                    sid = obj["sid"]?.jsonPrimitive?.content,
+                    sid = (obj["sid"] as? JsonPrimitive)?.contentOrNull,
                     zoneOffset = obj["zone_offset"]?.jsonPrimitive?.intOrNull,
                     updateTime = obj["update_time"]?.jsonPrimitive?.longOrNull,
                     rawJson = sanitizeEntryJson(obj),

@@ -110,6 +110,7 @@ const mcpTools = [
       properties: {
         workout_id: { type: 'string', description: '训练 ID（与 date 二选一）' },
         date: dateProp,
+        ...exerciseTimelineOptions,
       },
       additionalProperties: false,
     },
@@ -246,7 +247,8 @@ async function callHubTool(db, name, args = {}) {
   const daysList = (healthData?.days || []).slice().sort((a, b) => a.date.localeCompare(b.date));
   const availableDates = daysList.map(d => d.date);
   const hrIndex = buildHrIndex(healthData);
-  const unifiedWorkouts = buildUnifiedWorkouts(healthData, gangjiData, hrIndex);
+  const sportIndex = sportIndexFor(healthData);
+  const unifiedWorkouts = buildUnifiedWorkouts(healthData, gangjiData, hrIndex, sportIndex);
 
   if (name === 'get_sync_status') {
     const workoutDates = unifiedWorkouts.map(w => w.date).sort();
@@ -477,16 +479,9 @@ async function callHubTool(db, name, args = {}) {
     }
 
     case 'get_exercise_heart_rate': {
-      let target;
-      if (args.workout_id) {
-        target = unifiedWorkouts.find(w => w.id === args.workout_id || w.sessionId === args.workout_id);
-      } else if (args.date) {
-        target = unifiedWorkouts.find(w => w.date === args.date);
-      } else {
-        target = unifiedWorkouts[0];
-      }
+      const target = selectExerciseWorkout(unifiedWorkouts, args);
       if (!target) throw new ToolError('NOT_FOUND', '未找到对应的训练记录。');
-      return matchExerciseHeartRate(target, hrIndex);
+      return matchExerciseHeartRate(target, hrIndex, sportIndex, args);
     }
 
     case 'get_training_trends': {

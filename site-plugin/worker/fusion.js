@@ -4,22 +4,108 @@
  * with LaiYingDe (v2, exerciseIds=2, planRevision=2) strength-training logs, body measurements & schedule.
  */
 
-// Shared by the standalone and unified workers. Keep the stored snapshot intact for later detail reads.
+// Old payloads only have day HR. A sport-aware payload explicitly describes
+// the watch coverage, including empty days. Never substitute day samples for it.
+function sportIndexFor(healthData) {
+  const records = [];
+  let supported = false;
+  for (const day of healthData?.days || []) {
+    if (day?.sportHeartRateChecked === true) supported = true;
+    if (!Array.isArray(day?.miWorkouts)) continue;
+    for (const record of day.miWorkouts) {
+      if (!Array.isArray(record?.heartRateRuns)) continue;
+      supported = true;
+      const start = record.startEpochSec, end = record.endEpochSec;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start <= 0 || end <= start) continue;
+      records.push({id: record.id || 'mi:' + start, start, end, runs: record.heartRateRuns});
+    }
+  }
+  return supported ? records : null;
+}
+
+function visitSportSamples(record, first, last, visit) {
+  const from = Math.max(first, record.start), to = Math.min(last, record.end);
+  if (from > to) return;
+  for (const run of record.runs) {
+    const base = run?.startEpochSec;
+    if (!Number.isSafeInteger(base) || base < record.start || base > to || !Array.isArray(run.bpm)) continue;
+    const a = Math.max(0, from-base);
+    const b = Math.min(run.bpm.length-1, to-base);
+    for (let i = a; i <= b; i++) {
+      const bpm = run.bpm[i];
+      if (Number.isInteger(bpm) && bpm >= 25 && bpm <= 240) visit(base+i, bpm);
+    }
+  }
+}
+
+function workoutSamples(w, daily, sports) {
+  const from = w.startedAtSec, to = w.endedAtSec;
+  if (sports == null) return sliceHr(daily, from, to);
+  const unique = new Map();
+  for (const record of sports) {
+    if (record.end <= from || record.start >= to || from >= to) continue;
+    if (w.source === 'mi_fitness' && record.id !== w.id) continue;
+    visitSportSamples(record, from, to, (ts, bpm) => unique.set(ts, bpm));
+  }
+  return Array.from(unique, ([ts,bpm]) => ({ts,bpm})).sort((a,b) => a.ts-b.ts);
+}
+
+// A new day summary, partial retry or an older phone must not erase detail
+// for the same watch session. Explicit replacement is still supported via merge=false.
+function mergeSportDay(oldDay, day) {
+  if (!oldDay || !Array.isArray(oldDay.miWorkouts)) {
+    return oldDay?.sportHeartRateChecked ? {...day, sportHeartRateChecked:true} : day;
+  }
+  const key = r => String(r?.id ?? r?.startEpochSec);
+  const records = new Map(oldDay.miWorkouts.filter(r => r?.heartRateRuns?.length).map(r => [key(r),r]));
+  const checked = oldDay.sportHeartRateChecked || oldDay.miWorkouts.some(r => Array.isArray(r?.heartRateRuns));
+  if (!records.size && !checked) return day;
+  for (const next of (Array.isArray(day.miWorkouts) ? day.miWorkouts : [])) {
+    if (!next) continue;
+    const prev = records.get(key(next));
+    const keep = prev && prev.startEpochSec === next.startEpochSec && prev.endEpochSec === next.endEpochSec &&
+      !next.heartRateRuns?.length && prev.avgHr === next.avgHr && prev.maxHr === next.maxHr;
+    records.set(key(next), keep ? {...next, heartRateRuns:prev.heartRateRuns} : next);
+  }
+  return {...day, sportHeartRateChecked:true,
+    miWorkouts:Array.from(records.values()).sort((a,b) => a.startEpochSec - b.startEpochSec)};
+}
+
+// Shared by the standalone and unified workers. Never mutate the stored snapshot.
 function healthExport(snapshot, params) {
   const from = params.get('from'), to = params.get('to');
   const hasFrom = isValidDateStr(from), hasTo = isValidDateStr(to);
   const inRange = day => (!hasFrom || day >= from) && (!hasTo || day <= to);
-  let days = (snapshot.data.days || []).filter(d => inRange(d.date));
-  if (params.get('include_hr') === 'false') {
-    days = days.map(d => {
-      if (!d.heartRate) return d;
-      const { samples, ...heartRate } = d.heartRate;
-      return { ...d, heartRate };
-    });
-  }
+  const includeHr = params.get('include_hr') !== 'false';
+  const days = (snapshot.data.days || []).filter(d => inRange(d.date)).map(d => {
+    const day = {...d};
+    if (!includeHr && day.heartRate) {
+      const {samples, ...hr} = day.heartRate;
+      day.heartRate = hr;
+    }
+    if (Array.isArray(day.miWorkouts)) {
+      day.miWorkouts = day.miWorkouts.filter(Boolean).map(({heartRateRuns, ...summary}) => summary);
+    }
+    return day;
+  });
   const workouts = (snapshot.data.workouts || []).filter(w =>
     inRange(w.date || shanghaiDateFromMs(parseIsoOrEpochSec(w.startedAtSec ?? w.startedAt) * 1000)));
-  return { ok: true, timeZone: 'Asia/Shanghai', exportedAt: snapshot.exportedAt, receivedAt: snapshot.receivedAt, days, workouts };
+  const response = {ok:true, timeZone:'Asia/Shanghai', exportedAt:snapshot.exportedAt, receivedAt:snapshot.receivedAt, days, workouts};
+  if (includeHr) {
+    const sports = sportIndexFor(snapshot.data);
+    if (sports) {
+      const first = hasFrom ? shanghaiDayStartSec(from) : 0;
+      const last = hasTo ? shanghaiDayStartSec(to)+86399 : Infinity;
+      response.workoutHeartRate = [];
+      for (const record of sports) {
+        if (record.end < first || record.start > last) continue;
+        const samples = [];
+        visitSportSamples(record, first, last, (ts,bpm) => samples.push([ts,bpm]));
+        response.workoutHeartRate.push({startEpochSec:record.start, endEpochSec:record.end, samples});
+      }
+    }
+  }
+  return response;
 }
 
 function buildHrIndex(healthData) {
@@ -155,7 +241,7 @@ function normalizeGangjiWorkout(w) {
         : 0;
       totalVolumeKg += vol;
       const setStartSec = parseIsoOrEpochSec(mark.startedAt ?? mark.startAt ?? mark.start);
-      const setEndSec = Number.isSafeInteger(mark.at) && mark.at > 0 && mark.at <= 8_640_000_000_000_000
+      const setEndSec = Number.isSafeInteger(mark.at) && mark.at >= w.startedAt && mark.at <= w.endedAt && mark.at > 0 && mark.at <= 8_640_000_000_000_000
         ? mark.at / 1000
         : parseIsoOrEpochSec(mark.endedAt ?? mark.completedAt ?? mark.end);
       const restSec = Number.isFinite(Number(mark.rest ?? mark.restSeconds ?? m.rest))
@@ -249,7 +335,7 @@ function normalizeHubWorkout(w) {
         rpe: s.rpe ?? null,
         volumeKg: vol,
         startedAtSec: parseIsoOrEpochSec(s.startedAt ?? s.startedAtSec),
-        endedAtSec: s.completedAtMs > 0 ? s.completedAtMs / 1000
+        endedAtSec: Number.isSafeInteger(s.completedAtMs) && s.completedAtMs > 0 ? s.completedAtMs / 1000
           : parseIsoOrEpochSec(s.endedAt ?? s.endedAtSec ?? s.completedAt),
         restSeconds: s.restSeconds ?? 90,
       };
@@ -290,11 +376,7 @@ function normalizeHubWorkout(w) {
   };
 }
 
-function intervalsOverlap(aStart, aEnd, bStart, bEnd, padSec = 300) {
-  return aStart <= bEnd + padSec && bStart <= aEnd + padSec;
-}
-
-function buildUnifiedWorkouts(healthData, gangjiData, hrIndex) {
+function buildUnifiedWorkouts(healthData, gangjiData, hrIndex, sports = sportIndexFor(healthData)) {
   const structured = [];
   for (const w of gangjiData?.history || []) {
     structured.push(normalizeGangjiWorkout(w));
@@ -308,15 +390,33 @@ function buildUnifiedWorkouts(healthData, gangjiData, hrIndex) {
 
   const miOnly = [];
   for (const d of healthData?.days || []) {
-    for (const mw of d.miWorkouts || []) {
+    for (const mw of Array.isArray(d.miWorkouts) ? d.miWorkouts : []) {
+      if (!mw) continue;
       const mStart = parseIsoOrEpochSec(mw.startEpochSec ?? mw.startTime) || 0;
       const mEnd = parseIsoOrEpochSec(mw.endEpochSec ?? mw.endTime) || mStart;
-      const match = structured.find(s => intervalsOverlap(s.startedAtSec, s.endedAtSec, mStart, mEnd, 600));
-      if (match) {
-        if (mw.caloriesKcal != null) match.miCaloriesKcal = round1(Number(mw.caloriesKcal));
-        if (mw.avgHr != null) match.miAvgHr = Number(mw.avgHr);
-        if (mw.maxHr != null) match.miMaxHr = Number(mw.maxHr);
-        match.matchedMiWorkoutId = mw.id || `mi:${mStart}`;
+      if (mStart <= 0 || mEnd <= mStart) continue;
+      const matches = structured.filter(s => s.startedAtSec < mEnd && s.endedAtSec > mStart);
+      if (matches.length) {
+        for (const match of matches) {
+          const id = mw.id || 'mi:' + mStart;
+          match.matchedMiWorkoutId ??= id;
+          (match.matchedMiWorkoutIds ??= []).push(id);
+          if (sports == null) {
+            // Keep the old snapshot's reported summary for an actual overlap.
+            if (mw.caloriesKcal != null) match.miCaloriesKcal = round1(Number(mw.caloriesKcal));
+            if (mw.avgHr != null) match.miAvgHr = Number(mw.avgHr);
+            if (mw.maxHr != null) match.miMaxHr = Number(mw.maxHr);
+            continue;
+          }
+          // A six-hour watch recording cannot describe a shorter training log.
+          if (mStart >= match.startedAtSec && mEnd <= match.endedAtSec && mw.caloriesKcal != null) {
+            match.miCaloriesKcal = round1((match.miCaloriesKcal || 0) + Number(mw.caloriesKcal));
+          }
+          if (mStart === match.startedAtSec && mEnd === match.endedAtSec) {
+            match.miAvgHr = mw.avgHr ?? null;
+            match.miMaxHr = mw.maxHr ?? null;
+          }
+        }
       } else {
         miOnly.push({
           id: mw.id || `mi:${mStart}`,
@@ -347,7 +447,8 @@ function buildUnifiedWorkouts(healthData, gangjiData, hrIndex) {
 
   const all = [...structured, ...miOnly].sort((a, b) => b.startedAtSec - a.startedAtSec);
   for (const w of all) {
-    const samples = sliceHr(hrIndex, w.startedAtSec, w.endedAtSec);
+    const samples = workoutSamples(w, hrIndex, sports);
+    w.heartRateSource = sports ? 'sport_record' : 'daily_legacy';
     w.heartRateSummary = summarizeHr(samples);
   }
   return all;
@@ -397,23 +498,45 @@ function extractBodyComposition(healthData, gangjiData) {
 }
 
 // Keep time gaps explicit for clients rendering a sessionTimeline. Never fill them with synthetic HR.
-function sessionCoverage(samples, start, end) {
+function sessionCoverage(samples, start, end, sport = false) {
   const deltas = samples.slice(1).map((p, i) => p.ts - samples[i].ts).sort((a, b) => a - b);
   const medianIntervalSec = deltas.length
     ? (deltas[Math.floor(deltas.length / 2)] + deltas[Math.floor((deltas.length - 1) / 2)]) / 2 : null;
-  const gapLimitSec = Math.min(90, Math.max(5, (medianIntervalSec ?? 60) * 1.5));
+  const gapLimitSec = sport ? 1 : Math.min(90, Math.max(5, (medianIntervalSec ?? 60) * 1.5));
   const gaps = [];
   let previous = start;
   for (const {ts} of samples) {
-    if (ts - previous > gapLimitSec) gaps.push({fromSec: previous, toSec: ts});
+    if (ts - previous > gapLimitSec || (sport && ts === samples[0].ts && ts > start)) gaps.push({fromSec: previous, toSec: ts});
     previous = ts;
   }
-  if (!samples.length || end - previous > gapLimitSec) gaps.push({fromSec: previous, toSec: end});
+  if (!samples.length || end - previous > gapLimitSec || (sport && end > previous)) gaps.push({fromSec: previous, toSec: end});
   return {start, end, medianIntervalSec, gapLimitSec, gaps};
 }
 
-function matchExerciseHeartRate(workout, hrIndex) {
-  const sessionSamples = sliceHr(hrIndex, workout.startedAtSec, workout.endedAtSec);
+// A later, unrelated watch-only session must not hide the day's sets.
+function selectExerciseWorkout(workouts, args) {
+  if (args.workout_id) return workouts.find(w => w.id === args.workout_id || w.sessionId === args.workout_id);
+  if (!args.date) return workouts[0];
+  const sameDay = workouts.filter(w => w.date === args.date);
+  return sameDay.find(w => w.exercises?.length) || sameDay[0];
+}
+
+const exerciseTimelineOptions = {
+  timeline_limit: {type:'integer',minimum:0,maximum:1000,
+    description:'仅分析各组时传 0。按秒查看时可传 1 至 1000 分页，省略分页参数返回完整时间轴。'},
+  timeline_offset: {type:'integer',minimum:0,description:'按时间排序的起始样本序号，从 0 开始。'},
+};
+
+function matchExerciseHeartRate(workout, hrIndex, sports, args = {}) {
+  const paged = args.timeline_limit !== undefined || args.timeline_offset !== undefined;
+  const offset = args.timeline_offset ?? 0;
+  const limit = args.timeline_limit ?? 300;
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 0 || limit > 1000) {
+    throw new ToolError('INVALID_RANGE', '时间轴偏移需为非负整数，单页样本数需为 0 至 1000 的整数。');
+  }
+  const sessionSamples = workoutSamples(workout, hrIndex, sports);
+  const series = sports ? sessionSamples : hrIndex;
+  const reading = new Map(sessionSamples.map(s => [s.ts,s.bpm]));
   const sessionSummary = summarizeHr(sessionSamples);
   let exactSetMatches = 0;
   let timedSets = 0;
@@ -422,9 +545,10 @@ function matchExerciseHeartRate(workout, hrIndex) {
   const exercises = (workout.exercises || []).map(ex => {
     const sets = ex.sets.map(s => {
       if (s.done) totalDoneSets++;
-      const hasEnd = Number.isFinite(s.endedAtSec) && s.endedAtSec > 0;
-      const hasStart = Number.isFinite(s.startedAtSec) && s.startedAtSec > 0;
-      if (!s.done || (!hasStart && !hasEnd)) {
+      const hasEnd = Number.isFinite(s.endedAtSec) && s.endedAtSec > 0 &&
+        s.endedAtSec >= workout.startedAtSec && s.endedAtSec < workout.endedAtSec + 1;
+      const hasStart = Number.isFinite(s.startedAtSec) && s.startedAtSec >= workout.startedAtSec && s.startedAtSec <= s.endedAtSec;
+      if (!s.done || !hasEnd) {
         return {
           setNumber: s.setNumber,
           weightKg: s.weightKg,
@@ -432,6 +556,9 @@ function matchExerciseHeartRate(workout, hrIndex) {
           done: s.done,
           setType: s.setType,
           rpe: s.rpe,
+          setId: s.setId,
+          completedAtMs: null,
+          completionHr: null,
           matchMode: 'no_set_timestamp',
           peakHr: null,
           avgHr: null,
@@ -441,9 +568,9 @@ function matchExerciseHeartRate(workout, hrIndex) {
       }
       timedSets++;
       const winStart = hasStart ? s.startedAtSec : (s.endedAtSec - (s.durationSec || 45));
-      const winEnd = hasEnd ? s.endedAtSec : (s.startedAtSec + (s.durationSec || 45));
-      const activeSamples = sliceHr(hrIndex, winStart, winEnd);
-      const restSamples = sliceHr(hrIndex, winEnd + 45, winEnd + 90);
+      const winEnd = s.endedAtSec;
+      const activeSamples = sliceHr(series, winStart, winEnd);
+      const restSamples = sliceHr(series, winEnd + 45, winEnd + 90);
       const activeStats = summarizeHr(activeSamples);
       const postRestHr = restSamples.length
         ? Math.min(...restSamples.map(x => x.bpm))
@@ -456,6 +583,9 @@ function matchExerciseHeartRate(workout, hrIndex) {
         done: s.done,
         setType: s.setType,
         rpe: s.rpe,
+        setId: s.setId,
+        completedAtMs: Math.round(winEnd * 1000),
+        completionHr: reading.get(Math.floor(winEnd)) ?? null,
         startedLocal: shanghaiTimeFromMs(winStart * 1000),
         endedLocal: shanghaiTimeFromMs(winEnd * 1000),
         matchMode: activeStats ? 'exact_set_timestamps' : 'no_hr_sample_in_window',
@@ -470,7 +600,10 @@ function matchExerciseHeartRate(workout, hrIndex) {
     return { name: ex.name, key: ex.key, sets };
   });
 
-  const timeline = sessionSamples.map(s => ({
+  // Page only the output. Peaks, recovery, gaps and the completion second
+  // always use the full, strictly clipped observations.
+  const page = paged ? sessionSamples.slice(offset, offset + limit) : sessionSamples;
+  const timeline = page.map(s => ({
     time: shanghaiTimeFromMs(s.ts * 1000),
     epochSec: s.ts,
     bpm: s.bpm,
@@ -484,16 +617,23 @@ function matchExerciseHeartRate(workout, hrIndex) {
     startedLocal: workout.startedLocal,
     endedLocal: workout.endedLocal,
     durationMinutes: workout.durationMinutes,
+    heartRateSource: sports ? 'sport_record' : 'daily_legacy',
+    matchedMiWorkoutIds: workout.matchedMiWorkoutIds || [],
     sessionHeartRate: sessionSummary,
     miReportedAvgHr: workout.miAvgHr,
     miReportedMaxHr: workout.miMaxHr,
     matchMode: exactSetMatches ? 'exact_set_timestamps' : timedSets ? 'no_hr_sample_in_window' : 'session_window',
-    precisionNote: exactSetMatches > 0
+    precisionNote: !sessionSamples.length ? '训练时间内没有匹配的心率采样。'
+      : exactSetMatches > 0
       ? `已按每组时间戳精确匹配 ${exactSetMatches}/${totalDoneSets} 组心率。`
       : timedSets ? '单组执行窗口内没有心率采样，已返回整次训练的心率数据。'
         : '该次训练未记录单组时间，已按整次训练匹配心率。',
     exercises,
     sessionTimeline: timeline,
-    sessionCoverage: sessionCoverage(sessionSamples, workout.startedAtSec, workout.endedAtSec),
+    ...(paged ? {sessionTimelinePage:{
+      offset, returned:page.length, total:sessionSamples.length,
+      nextOffset:limit && offset + page.length < sessionSamples.length ? offset + page.length : null,
+    }} : {}),
+    sessionCoverage: sessionCoverage(sessionSamples, workout.startedAtSec, workout.endedAtSec, sports != null),
   };
 }
