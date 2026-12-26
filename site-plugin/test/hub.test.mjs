@@ -57,6 +57,8 @@ async function issueKey(env, user = ownerId) {
   });
   assert.equal(res.status, 200);
   const htmlText = await res.text();
+  assert.ok(htmlText.includes('「来硬的」训练备份'));
+  assert.ok(htmlText.includes('PUT /laiyingde/v1/backup'));
   const match = /value="([A-Za-z0-9_-]{32,128})"/.exec(htmlText);
   assert.ok(match, 'Expected issued upload key in admin HTML');
   return match[1];
@@ -203,7 +205,7 @@ test('admin key lifecycle and strict auth separation', async (t) => {
   assert.equal(statusJson.timeZone, 'Asia/Shanghai');
 });
 
-test('health ingest (gzip + merge + stale) + gangji backup + all 10 MCP tools with exact set HR fusion', async (t) => {
+test('health ingest (gzip + merge + stale) + LaiYingDe backup + all 10 MCP tools with exact set HR fusion', async (t) => {
   const env = createEnv(t);
   const key = await issueKey(env);
 
@@ -247,7 +249,7 @@ test('health ingest (gzip + merge + stale) + gangji backup + all 10 MCP tools wi
   assert.equal(mergeRes.status, 200);
   assert.equal((await mergeRes.json()).days, 2);
 
-  // 4. Upload Gangji v2 backup via wire-compatible /gangji/v1/backup
+  // 4. Upload LaiYingDe v2 backup via wire-compatible /gangji/v1/backup
   const putGangji = await req(env, '/gangji/v1/backup', {
     method: 'PUT',
     headers: {
@@ -293,9 +295,11 @@ test('health ingest (gzip + merge + stale) + gangji backup + all 10 MCP tools wi
   const init = await mcpCall(env, 'initialize', { protocolVersion: '2026-07-28' });
   assert.equal(init.status, 200);
   assert.equal(init.body.result.serverInfo.name, 'mi-health-hub');
+  assert.match(init.body.result.instructions, /「来硬的」/);
 
   const list = await mcpCall(env, 'tools/list', {});
   assert.equal(list.body.result.tools.length, 10);
+  assert.match(list.body.result.tools.find(t => t.name === 'get_sync_status').description, /「来硬的」/);
 
   // 7. MCP get_health_summary
   const summary = (await mcpCall(env, 'tools/call', { name: 'get_health_summary', arguments: { date: '2026-12-07' } }))
@@ -303,7 +307,7 @@ test('health ingest (gzip + merge + stale) + gangji backup + all 10 MCP tools wi
   assert.equal(summary.timeZone, 'Asia/Shanghai');
   assert.equal(summary.days[0].steps, 10670);
   assert.equal(summary.days[0].sleep.totalMinutes, 428);
-  assert.equal(summary.days[0].workouts.length, 1); // Overlapping Mi workout fused into Gangji workout!
+  assert.equal(summary.days[0].workouts.length, 1); // Overlapping Mi workout fused into LaiYingDe workout!
   assert.equal(summary.days[0].workouts[0].caloriesKcal, 317);
 
   // 8. MCP get_exercise_heart_rate (exact per-set HR + 60s recovery!)

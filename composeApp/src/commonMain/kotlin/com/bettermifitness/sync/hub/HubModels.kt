@@ -113,7 +113,7 @@ data class HubFitnessWorkout(
 )
 
 /**
- * 9-metric daily body composition & circumferences imported from Gangji (`personal.measurements[]`).
+ * 9-metric daily body composition & circumferences imported from LaiYingDe (`personal.measurements[]`).
  */
 @Serializable
 data class HubBodyMeasurement(
@@ -142,7 +142,7 @@ data class HubTrainingPlan(
 )
 
 /**
- * Snapshot metadata & companion records imported from Gangji v2 (`exerciseIds = 2, planRevision = 2`).
+ * Snapshot metadata & companion records imported from LaiYingDe v2 (`exerciseIds = 2, planRevision = 2`).
  */
 @Serializable
 data class HubGangjiMeta(
@@ -163,7 +163,7 @@ data class HubGangjiMeta(
 @Serializable
 data class HubSourceInfo(
     val app: String = "better-mi-fitness-sync",
-    val appVersion: String = "2.4.2-rc1",
+    val appVersion: String = "2.4.2-rc2",
     val miRegion: String = "cn",
 )
 

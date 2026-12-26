@@ -144,7 +144,7 @@ fun SiteHubScreen(
                                 (if (s.earliestDate != null && s.latestDate != null) "（${s.earliestDate} ~ ${s.latestDate}）" else ""),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Text("本地逐分钟心率样本：${s.totalHrSamples} 条", style = MaterialTheme.typography.bodyMedium)
+                        Text("本地心率样本：${s.totalHrSamples} 条", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             "已汇总「来硬的」数据：${s.fitnessWorkoutsCount} 次训练 · ${s.bodyMeasurementsCount} 条体成分 · ${s.plansCount} 个计划" +
                                 (s.activeGymName?.let { " · 场地 $it" } ?: ""),
@@ -172,7 +172,7 @@ fun SiteHubScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         ) {
-                            Text("从本地导入来硬的备份文件")
+                            Text("从本地导入「来硬的」备份文件")
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -213,7 +213,7 @@ fun SiteHubScreen(
                             )
                         }
                         Text(
-                            "与杠迹私有 Sites 采用相同双层鉴权（OAI-Sites-Authorization 网关令牌 + /manage/sync 上传密钥），凭据由 Android Keystore 加密存储。",
+                            "与「来硬的」共用私有 Site 的网关令牌和上传密钥。可在 /manage/sync 获取上传密钥。凭据由 Android Keystore 加密保存。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

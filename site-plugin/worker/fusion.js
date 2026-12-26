@@ -1,7 +1,7 @@
 /**
  * Core Health + Fitness Data Fusion Engine (Asia/Shanghai UTC+8).
  * Combines Mi Fitness physiological data (steps, sleep, minute HR, RHR, SpO2, calories, distance, weight, HRV)
- * with Gangji (来硬的/杠迹 v2, exerciseIds=2, planRevision=2) strength-training logs, body measurements & schedule.
+ * with LaiYingDe (v2, exerciseIds=2, planRevision=2) strength-training logs, body measurements & schedule.
  */
 
 // Shared by the standalone and unified workers. Keep the stored snapshot intact for later detail reads.
@@ -124,7 +124,7 @@ function normalizeGangjiWorkout(w) {
   let workingSets = 0;
   let totalSets = 0;
 
-  // Gangji v2 stores completed sets from swapped/removed exercises in `kept[]` alongside `moves[]`.
+  // LaiYingDe v2 stores completed sets from swapped/removed exercises in `kept[]` alongside `moves[]`.
   const allGroups = [
     ...(Array.isArray(w.moves) ? w.moves : []),
     ...(Array.isArray(w.kept) ? w.kept : []),
@@ -149,7 +149,7 @@ function normalizeGangjiWorkout(w) {
         completedSets++;
         if (setType !== 'warmup') workingSets++;
       }
-      // Gangji 0.3.4+ rule: completed warm-up sets count toward volume, excluded from working sets & PRs.
+      // LaiYingDe 0.3.4+ rule: completed warm-up sets count toward volume, excluded from working sets & PRs.
       const vol = done && reps && log !== 'assisted_reps' && log !== 'reps'
         ? computeVolumeKg(weightKg, reps, load, sides, setSide)
         : 0;

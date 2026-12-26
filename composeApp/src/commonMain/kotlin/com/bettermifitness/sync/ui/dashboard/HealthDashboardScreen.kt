@@ -185,7 +185,7 @@ fun HealthDashboardScreen(
         }
 
         if (state.latestBodyMeasurement != null) {
-            GlassSectionTitle(title = "体成分与围度", subtitle = "来自来硬的")
+            GlassSectionTitle(title = "体成分与围度", subtitle = "来自「来硬的」")
             BodyCompositionGlassCard(
                 measurement = state.latestBodyMeasurement!!,
                 onClick = { onOpenDetail(HealthDetailSection.BODY, null) },
@@ -348,7 +348,7 @@ private fun EmptyDayGlassCard(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "点击下方按钮从小米运动健康云端同步最新数据，将自动融合多设备步数、睡眠分期与逐分钟心率。",
+                text = "点击下方按钮从小米运动健康云端同步最新数据，将自动融合多设备步数、睡眠分期与心率采样。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

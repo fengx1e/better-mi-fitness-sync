@@ -28,8 +28,8 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * Aggregates normalized Mi Fitness sync data into Beijing-time daily records for
- * [HubLocalStore], imports full Gangji (`gangji-backup` v2, exerciseIds=2, planRevision=2)
- * workouts/body-measurements/plans/schedule, pulls Gangji snapshots from the shared Private Site,
+ * [HubLocalStore], imports full LaiYingDe (`gangji-backup` v2, exerciseIds=2, planRevision=2)
+ * workouts/body-measurements/plans/schedule, pulls LaiYingDe snapshots from the shared Private Site,
  * computes local Workout × HR previews, and serializes upload payloads for `site-plugin`.
  */
 class HubAggregator(
@@ -215,14 +215,14 @@ class HubAggregator(
     }
 
     /**
-     * Parses a Gangji (`gangji-backup` v1/v2, exerciseIds=2, planRevision=2) JSON snapshot and
+     * Parses a LaiYingDe (`gangji-backup` v1/v2, exerciseIds=2, planRevision=2) JSON snapshot and
      * imports strength workouts (including `kept[]` and `pausedMs`), 9-metric body measurements,
      * training plans (`templates[]`), and optional `trainingSettings` (gyms & schedule) into [HubLocalStore].
      */
     suspend fun importGangjiBackupJson(rawJson: String): GangjiImportSummary {
         val root = json.parseToJsonElement(rawJson).jsonObject
         require(root["format"]?.jsonPrimitive?.content in setOf("gangji-backup", "laiyingde-backup")) {
-            "不是有效的来硬的/杠迹备份文件（需为 laiyingde-backup 或 gangji-backup）"
+            "请选择从「来硬的」导出的 JSON 备份文件，支持新旧两种格式。"
         }
         val history = root["history"]?.jsonArray ?: JsonArray(emptyList())
         val parsedWorkouts = history.mapNotNull { elem ->
@@ -323,13 +323,13 @@ class HubAggregator(
     }
 
     /**
-     * Pulls the latest Gangji v2 backup directly from the shared Super Unified Private Site
+     * Pulls the latest LaiYingDe v2 backup directly from the shared Super Unified Private Site
      * (`GET /hub/v1/gangji/export`) and imports it into [HubLocalStore].
      */
     suspend fun pullAndImportGangjiFromSite(): Result<GangjiImportSummary> {
         val pull = siteSync.pullGangjiBackup()
         if (!pull.success) {
-            return Result.failure(IllegalStateException(pull.message.ifBlank { "拉取来硬的数据失败" }))
+            return Result.failure(IllegalStateException(pull.message.ifBlank { "拉取「来硬的」数据失败" }))
         }
         val raw = pull.backupJson
         if (!pull.hasData || raw.isNullOrBlank()) {
@@ -436,8 +436,8 @@ class HubAggregator(
     }
 
     /**
-     * Resolves the scheduled Gangji training plan for a given YYYY-MM-DD date from `personal.trainingSettings.schedule`.
-     * Uses Zeller's congruence (Sunday = 0 .. Saturday = 6) matching Gangji's fixed week layout.
+     * Resolves the scheduled LaiYingDe training plan for a given YYYY-MM-DD date from `personal.trainingSettings.schedule`.
+     * Uses Zeller's congruence (Sunday = 0 .. Saturday = 6) matching LaiYingDe's fixed week layout.
      */
     fun resolveScheduledPlan(date: String, meta: HubGangjiMeta?): HubTrainingPlan? {
         if (meta == null || meta.plans.isEmpty()) return null
@@ -485,7 +485,7 @@ class HubAggregator(
             return null
         }
         val up = uploadToSiteNow(merge = true)
-        // Also opportunistically refresh Gangji snapshot from the shared Super Unified Site
+        // Also opportunistically refresh LaiYingDe snapshot from the shared Super Unified Site
         runCatching { pullAndImportGangjiFromSite() }
         return up
     }

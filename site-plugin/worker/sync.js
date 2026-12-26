@@ -124,7 +124,7 @@ function validateGangjiBackup(backup, exportedAtHeader) {
       !isPlainObject(backup.personal)) {
     throw new SyncError('invalid_payload');
   }
-  // Respect Gangji privacy contract: reject accidental nickname upload
+  // Respect LaiYingDe privacy contract: reject accidental nickname upload
   if (Object.hasOwn(backup.personal, 'name')) {
     throw new SyncError('invalid_payload');
   }
@@ -223,7 +223,7 @@ async function handleHubApi(request, db, endpoint) {
       });
     }
 
-    // Gangji CloudSync wire-compatible endpoints (/gangji/v1/*)
+    // LaiYingDe CloudSync wire-compatible endpoints (/gangji/v1/*)
     if (endpoint === 'gangji-status') {
       if (request.method !== 'GET') return syncFailure('method_not_allowed');
       return json({

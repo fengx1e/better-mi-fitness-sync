@@ -74,7 +74,7 @@ const mcpTools = [
   {
     name: 'get_workout_history',
     title: '查询训练历史（融合力量训练与手表心率）',
-    description: '按日期范围或最近 N 天返回融合后的训练历史（合并杠迹力量训练、本地训练记录与小米手表运动记录），附带总容量、组数及自动匹配的同期手表平均/峰值心率。',
+    description: '按日期范围或最近 N 天返回融合后的训练历史（合并「来硬的」力量训练、本地训练记录与小米手表运动记录），附带总容量、组数及自动匹配的同期手表平均/峰值心率。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -147,7 +147,7 @@ const mcpTools = [
   {
     name: 'get_sync_status',
     title: '查询数据同步状态与覆盖范围',
-    description: '查看小米健康数据与杠迹训练备份的最新同步时间（北京时间）、覆盖起止日期、总天数、总训练数与心率采样覆盖情况。',
+    description: '查看小米健康数据与「来硬的」训练备份的最新同步时间（北京时间）、覆盖起止日期、总天数、总训练数与心率采样覆盖情况。',
     inputSchema: {
       type: 'object',
       properties: {},

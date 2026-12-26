@@ -10,7 +10,7 @@ fun appVersionProp(name: String, envKey: String, default: String): String =
         ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
         ?: default
 
-val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "2.4.2-rc1")
+val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "2.4.2-rc2")
 val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "2004002").toInt()
 
 android {

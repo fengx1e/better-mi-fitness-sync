@@ -394,7 +394,7 @@ fun LiquidGlassDock(
                 ),
             )
 
-            // Sliding Liquid Glass Lens (inspired by gangji glass.css / glass.js)
+            // Sliding Liquid Glass Lens (inspired by LaiYingDe glass.css / glass.js)
             Box(
                 modifier = Modifier
                     .offset { IntOffset(lensOffsetPx.roundToInt(), 0) }
@@ -471,7 +471,7 @@ fun LiquidGlassDock(
 }
 
 /**
- * Full-width frosted segmented selector with a sliding Liquid Glass lens (matching gangji `.glass-track`).
+ * Full-width frosted segmented selector with a sliding Liquid Glass lens (matching LaiYingDe `.glass-track`).
  */
 @Composable
 fun <T> LiquidGlassSegmentedTrack(

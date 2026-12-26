@@ -421,7 +421,7 @@ private fun VitalsDetailContent(state: HealthDashboardUiState) {
             ) {
                 Column {
                     Text("全天心率曲线", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("${hr?.count ?: 0} 次逐分钟采样", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${hr?.count ?: 0} 个心率采样点", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
                     "${hr?.avg ?: "--"} bpm",
@@ -519,7 +519,7 @@ private fun BodyDetailContent(state: HealthDashboardUiState) {
     val latest = state.latestBodyMeasurement
     if (latest == null) {
         LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
-            Text("暂无体成分记录，请在「同步」页拉取来硬的数据。", style = MaterialTheme.typography.bodyMedium)
+            Text("暂无体成分记录，请在「同步」页拉取「来硬的」数据。", style = MaterialTheme.typography.bodyMedium)
         }
         return
     }

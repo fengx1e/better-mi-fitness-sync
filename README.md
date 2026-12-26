@@ -2,15 +2,15 @@
 
 > Forked from [ilyasaftr/better-mi-fitness-sync](https://github.com/ilyasaftr/better-mi-fitness-sync) · MIT License
 
-集 **中国区小米运动健康精准同步（Health Connect）**、**本地 SQLite 健康与训练数据主库**、**杠迹（来硬的）力量训练×手表心率融合** 与 **私有 ChatGPT Sites MCP 插件（`site-plugin/`）** 于一体的个人运动健康数据中心。
+集 **中国区小米运动健康精准同步（Health Connect）**、**本地 SQLite 健康与训练数据主库**、**「来硬的」力量训练×手表心率融合** 与 **私有 ChatGPT Sites MCP 插件（`site-plugin/`）** 于一体的个人运动健康数据中心。
 
 ### v2.0.0 新增架构与核心能力
 
 - **私有 ChatGPT Sites 插件（[site-plugin/README.md](site-plugin/README.md)）**：
   - 基于 ChatGPT Sites 原生 D1 SQLite（最高 10 GB）托管 **10 个全北京时间（`Asia/Shanghai`, UTC+8）MCP 工具**，彻底摆脱 ChatGPT Health 的 `UTC-8` 切日与凌晨 04:00 睡眠截断；
-  - 采用与 **杠迹（来硬的）** 一致的私有 Sites 双层鉴权（`OAI-Sites-Authorization` 网关令牌 + `/manage/sync` 生成的 SHA-256 `Authorization` 上传密钥）；
-  - 原生兼容 `PUT /hub/v1/health`（小米健康 gzip 增量合并上传）、`PUT /gangji/v1/backup`（杠迹 `v1/v2` 备份直传）与 `GET /hub/v1/health/export`（供健身软件回读清洗后心率/睡眠/步数）；
-  - 自动按时间轴融合杠迹力量训练与小米手表逐分钟心率，支持动作/每组峰值心率与休息 60 秒后心率回落分析（`get_exercise_heart_rate`）。
+  - 采用与 **「来硬的」** 一致的私有 Sites 双层鉴权（`OAI-Sites-Authorization` 网关令牌 + `/manage/sync` 生成的 SHA-256 `Authorization` 上传密钥）；
+  - 原生兼容 `PUT /hub/v1/health`（小米健康 gzip 增量合并上传）、`PUT /laiyingde/v1/backup`（「来硬的」 `v1/v2` 备份直传）与 `GET /hub/v1/health/export`（供健身软件回读清洗后心率/睡眠/步数）；
+  - 自动按时间轴融合「来硬的」力量训练与小米手表心率。训练记录包含单组完成时间、对应时段有实测心率时，可分析单组峰值和休息 60 秒后的心率回落（`get_exercise_heart_rate`）。
 - **Android 端重构与防掉登录修复**：
   - 移植上游 PR #69 核心保活修复：收到小米旋转后的新 `passToken` 立刻在 `NonCancellable` 中原子落盘，并修复 `DiagnosticInspector` 并发多次刷新问题；
   - 新增本地 SQLite 主库（`mi_health_hub.db`）与「ChatGPT Sites 私有健康中枢」配置页（Android Keystore AES-256-GCM 加密存储双凭证、测试连接、每次小米同步后自动上传、导出融合 JSON）。

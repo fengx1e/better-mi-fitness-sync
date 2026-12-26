@@ -62,7 +62,7 @@ async function gzipJson(obj) {
 }
 
 /**
- * Mirrors `com.laiyingde.training.HealthHub.Query.extract` from Gangji Android
+ * Mirrors `com.laiyingde.training.HealthHub.Query.extract` from LaiYingDe Android
  * byte-for-byte so we verify the live wire response from `/hub/v1/health/export`.
  */
 function simulateGangjiJavaExtract(response, from, to, start, end) {
@@ -225,7 +225,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
   const putHealthJson = await putHealth.json();
   assert.equal(putHealthJson.days, 7);
 
-  // --- 2. Direction A Read: Gangji queries Recovery (include_hr=false) & Midnight Workout HR (include_hr=true) ---
+  // --- 2. Direction A Read: LaiYingDe queries Recovery (include_hr=false) & Midnight Workout HR (include_hr=true) ---
   const recResp = await worker.fetch(new Request(
     'https://hub.example.com/hub/v1/health/export?from=2025-12-01&to=2025-12-07&include_hr=false',
     { method: 'GET', headers: { Authorization: `Bearer ${uploadKey}` } },
@@ -262,7 +262,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
   );
   assert.ok(gangjiWorkoutHrObj.samples.length > 35, 'Should merge Dec 6 + Dec 7 HR samples across midnight');
 
-  // --- 3. Direction B: Gangji uploads v2 backup (with marks[id].at, kept[], pausedMs, notes._session, 9-metric body) ---
+  // --- 3. Direction B: LaiYingDe uploads v2 backup (with marks[id].at, kept[], pausedMs, notes._session, 9-metric body) ---
   const exportedAt = 1765091000000;
   const workoutRecord = {
     epoch: 'e1',
@@ -385,7 +385,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
   }), env);
   assert.equal(staleResp.status, 409);
 
-  // Health Hub pulls Gangji backup losslessly via /hub/v1/gangji/export
+  // Health Hub pulls LaiYingDe backup losslessly via /hub/v1/gangji/export
   const pullResp = await worker.fetch(new Request('https://hub.example.com/hub/v1/gangji/export', {
     method: 'GET',
     headers: { Authorization: `Bearer ${uploadKey}` },
@@ -411,7 +411,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
   assert.equal(pulled.backup.history[0].kept[0].key, 'lyd_0300');
   assert.equal(pulled.backup.history[0].notes._session, '跨午夜训练，状态在线');
 
-  // --- 4. Render LIVE Site responses through Gangji's ACTUAL `health-hub.js` UI module! ---
+  // --- 4. Render LIVE Site responses through LaiYingDe's ACTUAL `health-hub.js` UI module! ---
   {
     const domNodes = new Map();
     const FakeDate = class extends Date {
@@ -461,7 +461,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
     assert.match(chartHtml, /<title>00:20<\/title>/, 'Kept[] set 3 completed dot rendered');
   }
 
-  // --- 5. Direction C: ChatGPT MCP (53 tools) + Gangji Write-Back Queue + All 9 Health Fusion Tools ---
+  // --- 5. Direction C: ChatGPT MCP (53 tools) + LaiYingDe Write-Back Queue + All 9 Health Fusion Tools ---
   const mcpCall = async (method, params) => {
     const resp = await worker.fetch(new Request('https://hub.example.com/mcp', {
       method: 'POST',
@@ -475,7 +475,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
   const listRes = await mcpCall('tools/list', {});
   assert.equal(listRes.result.tools.length, 53);
 
-  // 5a. Gangji Write-Back Queue round-trip: ChatGPT -> save_template -> phone GET/POST /gangji/v1/changes
+  // 5a. LaiYingDe Write-Back Queue round-trip: ChatGPT -> save_template -> phone GET/POST /gangji/v1/changes
   const renameRes = await mcpCall('tools/call', {
     name: 'save_template',
     arguments: { name: '推日', newName: '上肢推力A', restSeconds: 100 },

@@ -3,7 +3,7 @@ package com.bettermifitness.sync.hub
 /**
  * Persistent local SQLite database for the Personal Sports & Health Data Hub.
  * Acts as the device's Source of Truth for Mi Fitness physiological records
- * and imported Gangji (来硬的) strength workouts, body composition, plans & schedule.
+ * and imported LaiYingDe strength workouts, body composition, plans & schedule.
  */
 interface HubLocalStore {
     suspend fun upsertDays(days: List<HubDayRecord>)

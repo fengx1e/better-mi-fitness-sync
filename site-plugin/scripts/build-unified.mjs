@@ -55,10 +55,10 @@ const gangjiBundle = [
   ...gangjiParts.map(name => readGangji(`worker/${name}.js`)),
 ].join('\n');
 
-// Rename Gangji's `export default` to `const __GANGJI_DEFAULT__ =` so unified-adapter wraps it cleanly
+// Rename LaiYingDe's `export default` to `const __GANGJI_DEFAULT__ =` so unified-adapter wraps it cleanly
 const wrappedGangji = gangjiBundle.replace(/export\s+default\s+\{/, 'const __GANGJI_DEFAULT__ = {');
 if (!wrappedGangji.includes('const __GANGJI_DEFAULT__ = {')) {
-  throw new Error('Failed to hook Gangji Sites default export.');
+  throw new Error('Failed to hook LaiYingDe Sites default export.');
 }
 
 const shanghaiSrc = readFileSync(join(sitePluginRoot, 'worker', 'shanghai.js'), 'utf8');

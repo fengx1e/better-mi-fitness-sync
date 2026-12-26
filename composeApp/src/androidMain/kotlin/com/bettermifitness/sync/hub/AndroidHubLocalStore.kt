@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 /**
  * Local SQLite Source-of-Truth database for Personal Sports & Health Data Hub.
  * Stores Beijing-time Mi Fitness daily records (including minute-level HR) and
- * imported Gangji (来硬的 v2) workouts, body composition measurements, plans & schedule.
+ * imported LaiYingDe v2 workouts, body composition measurements, plans & schedule.
  */
 class AndroidHubLocalStore(context: Context) : HubLocalStore {
     private val dbHelper = HubDbHelper(context.applicationContext)

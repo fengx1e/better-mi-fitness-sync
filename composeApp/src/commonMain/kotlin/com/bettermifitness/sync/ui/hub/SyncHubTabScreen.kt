@@ -237,7 +237,7 @@ fun SyncHubTabScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("拉取来硬的数据")
+                            Text("拉取「来硬的」数据")
                         }
                     }
                 }

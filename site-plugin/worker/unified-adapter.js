@@ -1,5 +1,5 @@
 // Super Unified Adapter: mounts Mi Health Hub (/hub/v1/* + 9 zero-collision MCP tools)
-// cleanly onto Gangji Training Sites 0.6.0 (all 44 tools + /gangji/v1/* + /manage/sync).
+// cleanly onto LaiYingDe Training Sites (all 44 tools + /gangji/v1/* + /manage/sync).
 // Shares gangji_state.owner_hash & gangji_state.key_hash for single-key authentication.
 
 const __MI_HUB__ = (function (gangjiDeps) {
@@ -149,7 +149,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
 
   const dateProp = { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', description: '北京时间日期 YYYY-MM-DD' };
 
-  // 9 zero-collision Mi Health + Cross-Source Fusion MCP tools (complements Gangji 0.6.0's 44 tools = 53 total)
+  // 9 zero-collision Mi Health + Cross-Source Fusion MCP tools (complements LaiYingDe's 44 tools = 53 total)
   const hubMcpTools = [
     {
       name: 'get_health_summary',
@@ -176,7 +176,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
     {
       name: 'get_heart_rate',
       title: '查询小米手表连续心率曲线',
-      description: '查询指定日期或北京时间区间（start_time / end_time）的小米手表心率均值、最低/峰值、区间分布和逐分钟曲线。',
+      description: '查询指定日期或北京时间区间（start_time / end_time）的小米手表心率均值、最低/峰值、区间分布和按实际采样时间绘制的曲线。',
       inputSchema: {
         type: 'object',
         properties: {
@@ -203,7 +203,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
     {
       name: 'get_exercise_heart_rate',
       title: '查询力量训练与手表心率融合',
-      description: '将「来硬的」力量训练动作/组数据与小米手表同期逐分钟心率曲线对齐，输出整次训练心率曲线、均值/峰值及组间心率匹配。',
+      description: '将「来硬的」力量训练动作/组数据与小米手表同期心率样本对齐。返回整次训练曲线、采样均值和峰值。单组分析需有完成时间和对应时段的心率样本。',
       inputSchema: {
         type: 'object',
         properties: { workout_id: { type: 'string' }, date: dateProp },
@@ -247,7 +247,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
     {
       name: 'get_health_sync_status',
       title: '查询双源健康数据同步状态',
-      description: '查看小米健康数据与「来硬的」力量训练备份的最新同步时间、覆盖日期范围与逐分钟心率样本量。',
+      description: '查看小米健康数据与「来硬的」力量训练备份的最新同步时间、覆盖日期范围与心率样本量。',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -665,7 +665,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
     callHubMcpTool,
     handleHubRest,
     extraInstructions:
-      ' 本站点同时集成小米运动健康生理数据中心（步数/睡眠分期/全天逐分钟心率/静息心率/血氧/夜间HRV/体重），' +
+      ' 本站点同时集成小米运动健康生理数据中心（步数/睡眠分期/全天心率采样/静息心率/血氧/夜间HRV/体重），' +
       '可用 get_health_summary、get_sleep、get_heart_rate、get_recovery_metrics、get_exercise_heart_rate、' +
       'get_health_workout_fusion、get_health_training_correlation、get_body_composition_overview、get_health_sync_status 进行跨源分析。',
   };
@@ -685,7 +685,7 @@ export default {
       try {
         msg = await cloned.json();
       } catch {
-        // Let Gangji MCP handler emit standard JSON-RPC parse error
+        // Let LaiYingDe MCP handler emit standard JSON-RPC parse error
       }
       if (msg && msg.jsonrpc === '2.0' && msg.id != null) {
         if (msg.method === 'tools/list') {

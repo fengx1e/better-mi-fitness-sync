@@ -59,7 +59,7 @@ async function gzipJson(obj) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) share single upload key & D1', async () => {
+test('Super Unified Site: legacy LaiYingDe v2 (44 tools) + Mi Health Hub (9 tools) share single upload key & D1', async () => {
   const db = createMockD1([
     join(distUnified, 'drizzle', '0000_sync.sql'),
     join(distUnified, 'drizzle', '0001_changes.sql'),
@@ -70,7 +70,7 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   const env = { DB: db };
   const ownerHeaders = { 'oai-authenticated-user-id': 'owner-unified-1', 'Origin': 'https://hub.example.com' };
 
-  // 1. Rotate ONE upload key via Gangji /manage/sync
+  // 1. Rotate ONE upload key via LaiYingDe /manage/sync
   const form = new URLSearchParams({ action: 'rotate' });
   const keyResp = await worker.fetch(new Request('https://hub.example.com/manage/sync', {
     method: 'POST',
@@ -79,11 +79,12 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   }), env);
   assert.equal(keyResp.status, 200);
   const htmlText = await keyResp.text();
+  assert.ok(htmlText.includes('来硬的同步设置'));
   const keyMatch = htmlText.match(/value="([A-Za-z0-9_-]{32,128})"/);
   assert.ok(keyMatch, 'Upload key should be rendered in /manage/sync');
   const uploadKey = keyMatch[1];
 
-  // 2. Upload Gangji v2 backup (exerciseIds=2, planRevision=2, lyd_0060, kept[], measurements[], trainingSettings)
+  // 2. Upload LaiYingDe v2 backup (exerciseIds=2, planRevision=2, lyd_0060, kept[], measurements[], trainingSettings)
   const exportedAt = 1765111000000;
   const gangjiBackup = {
     format: 'gangji-backup',
@@ -235,7 +236,7 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   }), env);
   assert.equal(putHealth.status, 200);
 
-  // 4. Verify Android Health Hub App can pull the Gangji backup directly via /hub/v1/gangji/export
+  // 4. Verify Android Health Hub App can pull the LaiYingDe backup directly via /hub/v1/gangji/export
   const pullGangji = await worker.fetch(new Request('https://hub.example.com/hub/v1/gangji/export', {
     method: 'GET',
     headers: { Authorization: `Bearer ${uploadKey}` },
@@ -248,7 +249,7 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   assert.deepEqual(pulledJson.backup.personal.trainingSettings.schedule, gangjiBackup.personal.trainingSettings.schedule);
   assert.equal(pulledJson.backup.personal.measurements[0].bodyFat, 15.8);
 
-  // 5. Verify MCP tools/list exposes ALL 44 Gangji tools + 9 Mi Health Fusion tools = 53 unique tools
+  // 5. Verify MCP tools/list exposes ALL 44 LaiYingDe tools + 9 Mi Health Fusion tools = 53 unique tools
   const mcpCall = async (method, params) => {
     const resp = await worker.fetch(new Request('https://hub.example.com/mcp', {
       method: 'POST',
@@ -259,19 +260,22 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
     return resp.json();
   };
 
+  const init = await mcpCall('initialize', { protocolVersion: '2026-07-28' });
+  assert.match(init.result.serverInfo.title, /来硬的/);
   const listRes = await mcpCall('tools/list', {});
+  assert.match(listRes.result.tools.find(t => t.name === 'get_exercise_heart_rate').description, /「来硬的」/);
   const names = listRes.result.tools.map(t => t.name);
   const uniqueNames = new Set(names);
   assert.equal(names.length, uniqueNames.size, 'No duplicate MCP tool names allowed');
-  assert.equal(names.length, 53, `Expected 44 Gangji + 9 Health Hub = 53 tools, got ${names.length}`);
+  assert.equal(names.length, 53, `Expected 44 LaiYingDe + 9 Health Hub = 53 tools, got ${names.length}`);
 
-  // 6. Verify a legacy Gangji v2 tool works (get_overview)
+  // 6. Verify a legacy LaiYingDe v2 tool works (get_overview)
   const ovRes = await mcpCall('tools/call', { name: 'get_overview', arguments: {} });
   const ov = ovRes.result.structuredContent;
   assert.equal(ovRes.result.isError, undefined, `get_overview returned error: ${JSON.stringify(ov)}`);
   assert.equal(ov.workouts ?? ov.totalWorkouts ?? ov.totals?.workouts, 1, `unexpected get_overview shape: ${JSON.stringify(ov)}`);
 
-  // 7. Verify Mi Health × Gangji Fusion tool works (exact per-set marks[id].at peakHr + 60s recovery!)
+  // 7. Verify Mi Health × LaiYingDe Fusion tool works (exact per-set marks[id].at peakHr + 60s recovery!)
   const hrFusion = await mcpCall('tools/call', { name: 'get_exercise_heart_rate', arguments: { date: '2025-12-07' } });
   assert.equal(hrFusion.result.structuredContent.sessionHeartRate.maxBpm, 162);
   assert.equal(hrFusion.result.structuredContent.durationMinutes, 55); // 60m - 5m pausedMs!
@@ -293,7 +297,7 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   assert.equal(bodyRes.result.structuredContent.latest.bodyFatPct.value, 15.8);
   assert.equal(bodyRes.result.structuredContent.latest.skeletalMuscleKg.value, 34.6);
 
-  // 8. Verify Gangji reverse read GET /hub/v1/health/export?from=...&to=...&include_hr=false
+  // 8. Verify LaiYingDe reverse read GET /hub/v1/health/export?from=...&to=...&include_hr=false
   const revResp = await worker.fetch(new Request('https://hub.example.com/hub/v1/health/export?from=2025-12-07&to=2025-12-07&include_hr=false', {
     method: 'GET',
     headers: { Authorization: `Bearer ${uploadKey}` },

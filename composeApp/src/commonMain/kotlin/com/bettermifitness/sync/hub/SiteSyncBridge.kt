@@ -28,6 +28,6 @@ interface SiteSyncBridge {
 
     suspend fun uploadGangjiBackup(rawJson: String, exportedAtMs: Long): SiteSyncResult
 
-    /** Pulls the latest Gangji (`gangji-backup` v2) snapshot from the shared Super Unified Private Site. */
+    /** Pulls the latest LaiYingDe (`gangji-backup` v2) snapshot from the shared Super Unified Private Site. */
     suspend fun pullGangjiBackup(): GangjiPullResult
 }
