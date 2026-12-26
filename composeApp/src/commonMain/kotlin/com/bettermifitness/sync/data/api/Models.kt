@@ -289,6 +289,9 @@ data class WorkoutSession(
     val gpsTimestampSec: Long? = null,
     val gpsTzIn15Min: Int? = null,
     val gpsProtoType: Int? = null,
+    /** Local hub only. Keep the daily/Health Connect series independent of high-rate watch files. */
+    @kotlinx.serialization.Transient
+    val sportHeartRateSeries: List<WorkoutTimedSample> = emptyList(),
 ) {
     /**
      * Zone offset seconds from Mi timezone fields.

@@ -13,6 +13,21 @@ private fun assertNear(expected: Double, actual: Double, tol: Double = 0.01) {
 }
 
 class MiFitnessParsersTest {
+    @Test
+    fun watchRecordUsesOuterSourceAndRecoversMissingEndOnlyFromValidDuration() {
+        val row = SportRecordEntry(
+            sid = "test-watch", time = 1_733_333_333, zoneOffset = 28800,
+            value = """{"version":11,"time":1733333332,"start_time":1733333333,"end_time":0,"duration":123,"proto_type":8}""",
+        )
+        val session = assertNotNull(MiFitnessParsers.parseWorkout(row))
+        assertEquals(row.time + 123, session.endTime)
+        assertEquals("test-watch", session.gpsDeviceSid)
+        assertEquals(row.time - 1, session.gpsTimestampSec)
+        assertEquals(32, session.gpsTzIn15Min)
+        assertEquals(8, session.gpsProtoType)
+        assertEquals(null, MiFitnessParsers.parseWorkout(row.copy(value = """{"end_time":0,"duration":0}""")))
+        assertEquals(null, MiFitnessParsers.parseWorkout(row.copy(value = """{"end_time":123,"duration":20}""")))
+    }
 
     @Test
     fun parseBloodPressure_fromApkFieldNames() {

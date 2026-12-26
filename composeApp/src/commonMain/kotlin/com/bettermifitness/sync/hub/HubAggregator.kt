@@ -52,6 +52,7 @@ class HubAggregator(
         weight: List<WeightMeasurement> = emptyList(),
         hrv: List<HrvSample> = emptyList(),
         workouts: List<WorkoutSession> = emptyList(),
+        sportRecordsChecked: Boolean = workouts.isNotEmpty(),
     ): Int {
         val dates = linkedSetOf<String>()
 
@@ -173,7 +174,10 @@ class HubAggregator(
             val daySpo2Cnt = daySpo2List?.size ?: prev?.spo2Samples
             val dayWeight = weightByDate[date]?.maxByOrNull { it.timestamp }?.weightKg ?: prev?.weightKg
             val dayHrv = hrvByDate[date]?.takeIf { it.isNotEmpty() }?.map { it.hrvMs }?.average() ?: prev?.hrvAvgMs
+            val previousRecords = prev?.miWorkouts.orEmpty().associateBy { it.startEpochSec }
             val dayMiWorkouts = workoutsByDate[date]?.map { w ->
+                val cached = previousRecords[w.startTime]?.takeIf { it.matches(w) }
+                val runs = w.toSportRuns().ifEmpty { cached?.heartRateRuns.orEmpty() }
                 HubMiWorkoutRecord(
                     id = "mi-${w.startTime}",
                     name = w.activityType,
@@ -186,8 +190,9 @@ class HubAggregator(
                     maxHr = w.maxHeartRateBpm,
                     distanceMeters = w.distanceMeters,
                     steps = w.totalSteps,
+                    heartRateRuns = runs.takeIf { sportRecordsChecked || it.isNotEmpty() },
                 )
-            } ?: prev?.miWorkouts.orEmpty()
+            }.orEmpty()
 
             HubDayRecord(
                 date = date,
@@ -202,7 +207,10 @@ class HubAggregator(
                 hrvAvgMs = dayHrv,
                 sleep = daySleep,
                 heartRate = dayHr,
-                miWorkouts = dayMiWorkouts,
+                // A short sync can start partway through a day that has more than one workout.
+                miWorkouts = (previousRecords + dayMiWorkouts.associateBy { it.startEpochSec })
+                    .values.sortedBy { it.startEpochSec },
+                sportHeartRateChecked = sportRecordsChecked || prev?.sportHeartRateChecked == true,
             )
         }
 
@@ -374,7 +382,7 @@ class HubAggregator(
                 val done = (row[3].jsonPrimitive.intOrNull ?: 0) == 1
                 val mark = marks?.get(setId.toString()) as? JsonObject
                 val completedAtMs = (mark?.get("at") as? JsonPrimitive)?.takeUnless { it.isString }
-                    ?.longOrNull?.takeIf { done && it in 1L..8_640_000_000_000_000L }
+                    ?.longOrNull?.takeIf { done && it > 0L && it in startedMs..endedMs }
                 val setType = mark?.get("t")?.jsonPrimitive?.content ?: "normal"
                 val setSide = mark?.get("side")?.jsonPrimitive?.content
                 if (done) {
@@ -397,10 +405,12 @@ class HubAggregator(
                     done = done,
                     setType = setType,
                     rpe = mark?.get("rpe")?.jsonPrimitive?.doubleOrNull,
-                    startedAtSec = mark?.get("startedAt")?.jsonPrimitive?.longOrNull?.let { if (it > 1e12) it / 1000L else it },
+                    startedAtSec = mark?.get("startedAt")?.jsonPrimitive?.longOrNull?.let { if (it > 1e12) it / 1000L else it }
+                        ?.takeIf { done && it in startedSec..(completedAtMs?.div(1000L) ?: endedSec) },
                     completedAtMs = completedAtMs,
                     endedAtSec = completedAtMs?.div(1000L) ?: (mark?.get("endedAt") ?: mark?.get("completedAt"))
-                        ?.jsonPrimitive?.longOrNull?.let { if (it > 1e12) it / 1000L else it },
+                        ?.jsonPrimitive?.longOrNull?.let { if (it > 1e12) it / 1000L else it }
+                        ?.takeIf { done && it in startedSec..endedSec },
                     restSeconds = mark?.get("rest")?.jsonPrimitive?.intOrNull
                         ?: mark?.get("restSeconds")?.jsonPrimitive?.intOrNull
                         ?: 90,
@@ -494,7 +504,8 @@ class HubAggregator(
     private fun setHeartRate(set: HubExerciseSet, samples: List<Pair<Long, Int>>): HubSetHeartRate? {
         if (!set.done) return null
         val end = set.completedAtMs ?: set.endedAtSec?.times(1000L) ?: return null
-        val start = set.startedAtSec?.times(1000L) ?: (end - (set.durationSec?.takeIf { it > 0 } ?: 45) * 1000L)
+        val start = set.startedAtSec?.times(1000L)?.takeIf { it in 1..end }
+            ?: (end - (set.durationSec?.takeIf { it > 0 } ?: 45) * 1000L)
         val active = samples.filter { it.first * 1000L in start..end }.map { it.second }
         val peak = active.maxOrNull()
         val rest = samples.filter { it.first * 1000L in (end + 45_000L)..(end + 90_000L) }.minOfOrNull { it.second }
@@ -506,10 +517,20 @@ class HubAggregator(
         )
     }
 
+    suspend fun cachedSportRecords(sessions: List<WorkoutSession>): Map<Long, HubMiWorkoutRecord> {
+        if (sessions.isEmpty()) return emptyMap()
+        val first = DiagnosticPlatform.epochToLocalDate(sessions.minOf { it.startTime })
+        val last = DiagnosticPlatform.epochToLocalDate(sessions.maxOf { it.startTime })
+        return localStore.loadDays(first, last).flatMap { it.miWorkouts }
+            .filter { !it.heartRateRuns.isNullOrEmpty() }.associateBy { it.startEpochSec }
+    }
+
     suspend fun buildLocalWorkoutHrPreviews(limit: Int = 15): List<HubWorkoutHrPreview> {
         val days = localStore.loadDays()
         val daysByDate = days.associateBy { it.date }
-        val allHr = days.flatMap { d ->
+        val records = days.flatMap { it.miWorkouts }
+        val fromSport = days.any { it.sportHeartRateChecked } || records.any { it.heartRateRuns != null }
+        val allHr = if (fromSport) emptyList() else days.flatMap { d ->
             d.heartRate?.samples.orEmpty().mapNotNull { tuple ->
                 if (tuple.size >= 2 && tuple[1] in 25L..240L) tuple[0] to tuple[1].toInt() else null
             }
@@ -550,10 +571,13 @@ class HubAggregator(
         }
 
         return miWorkoutsFallback.map { w ->
-            val first = lowerBound(w.startedAtSec - 60L)
-            // Padding is only for set matching (including recovery after the final set).
-            val padded = allHr.subList(first, lowerBound(w.endedAtSec + 121L).coerceAtLeast(first))
-            val matched = padded.filter { it.first in w.startedAtSec..w.endedAtSec }
+            // Padding is retained only for legacy daily exports. A different session's
+            // samples cannot supply recovery or fill a gap in a watch record.
+            val padded = if (fromSport) records.sportSamples(w) else {
+                val first = lowerBound(w.startedAtSec - 60L)
+                allHr.subList(first, lowerBound(w.endedAtSec + 121L).coerceAtLeast(first))
+            }
+            val matched = if (fromSport) padded else padded.filter { it.first in w.startedAtSec..w.endedAtSec }
             val day = daysByDate[w.date]
             val netDurMin = (((w.endedAtSec - w.startedAtSec) / 60L).toInt() - w.pausedMinutes).coerceAtLeast(1)
             val exSummaries = w.exercises.take(5).map { ex ->
@@ -580,6 +604,7 @@ class HubAggregator(
                 timeline = WorkoutHeartTimeline(
                     w.startedAtSec, w.endedAtSec, matched,
                     w.exercises.flatMap { ex -> ex.sets.filter { it.done } },
+                    fromSportRecord = fromSport,
                 ),
                 avgHr = matched.takeIf { it.isNotEmpty() }?.map { it.second }?.average()?.roundToInt(),
                 maxHr = matched.maxOfOrNull { it.second },

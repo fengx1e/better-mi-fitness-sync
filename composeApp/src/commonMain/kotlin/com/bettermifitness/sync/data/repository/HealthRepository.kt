@@ -29,6 +29,7 @@ import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthTimePolicy
 import com.bettermifitness.sync.hub.HubAggregator
+import com.bettermifitness.sync.hub.withCachedHeartRate
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -344,7 +345,10 @@ class HealthRepository(
             stepsBreakdown = stepsBd,
         )
         diagnosticHistory?.recordSyncReport(report)
-        persistAndUploadHubData(dryRun = dryRun, succeeded = runResult.succeeded)
+        persistAndUploadHubData(
+            dryRun = dryRun, succeeded = runResult.succeeded,
+            sportRecordsChecked = !dryRun && "workouts" in enabled && "workouts" !in failedKeys,
+        )
         DiagnosticPlatform.log(
             "SYNC_END",
             mapOf(
@@ -829,10 +833,18 @@ class HealthRepository(
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
     ): List<WorkoutSession> {
         if (sessions.isEmpty()) return sessions
+        val cached = try {
+            hubAggregator?.cachedSportRecords(sessions).orEmpty()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            emptyMap()
+        }
         val fds = com.mifitness.miclient.fds.FdsClient(api.dataClient())
         try {
             return sessions.map { session ->
-                enrichOneWorkout(session, hrSamples, fds)
+                val base = cached[session.startTime]?.withCachedHeartRate(session) ?: session
+                enrichOneWorkout(base, hrSamples, fds)
             }
         } finally {
             fds.close()
@@ -855,14 +867,15 @@ class HealthRepository(
             out = out.copy(heartRateSeries = fromCloud)
         }
         // FDS GPS + record + recover
-        if (!session.gpsDeviceSid.isNullOrBlank()) {
+        if (session.sportHeartRateSeries.isEmpty() && !session.gpsDeviceSid.isNullOrBlank()) {
             out = try {
                 api.enrichWorkoutDetails(out, fds, closeFds = false)
+            } catch (c: CancellationException) {
+                throw c
             } catch (_: Exception) {
                 out
             }
         }
-        // Prefer denser HR after FDS
         if (fromCloud.size > out.heartRateSeries.size) {
             out = out.copy(heartRateSeries = fromCloud)
         }
@@ -1164,7 +1177,7 @@ class HealthRepository(
         }
     }
 
-    private suspend fun persistAndUploadHubData(dryRun: Boolean, succeeded: Int) {
+    private suspend fun persistAndUploadHubData(dryRun: Boolean, succeeded: Int, sportRecordsChecked: Boolean) {
         val agg = hubAggregator ?: return
         try {
             val buf = stateMutex.withLock {
@@ -1184,6 +1197,7 @@ class HealthRepository(
                 weight = buf.weight,
                 hrv = buf.hrv,
                 workouts = buf.workouts,
+                sportRecordsChecked = sportRecordsChecked,
             )
             if (!dryRun && succeeded > 0) {
                 agg.uploadToSiteIfAutoEnabled()

@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -634,6 +635,11 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    val slices = remember(preview?.timeline, ex) { preview?.timeline?.slicesFor(ex).orEmpty() }
+                    slices.forEach { WorkoutHeartChart(it, exercise = true) }
+                    if (hasSetTimestamps && slices.isEmpty() && ex.sets.any { it.done }) {
+                        Text("该动作未记录组完成时间", style = MaterialTheme.typography.labelSmall)
+                    }
                     ex.sets.forEach { s ->
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(
@@ -671,6 +677,11 @@ private fun WorkoutDetailContent(state: HealthDashboardUiState, workoutId: Strin
                                     fontWeight = if (s.done) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (s.done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            if (s.done && hasSetTimestamps) {
+                                val at = s.completedAtMs?.div(1000L) ?: s.endedAtSec
+                                Text(at?.let { clockLabel(it,true) + " 完成" } ?: "完成时间缺失",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             preview?.setHeartRates?.get(s.setId)?.let { hr ->
                                 val details = buildList {

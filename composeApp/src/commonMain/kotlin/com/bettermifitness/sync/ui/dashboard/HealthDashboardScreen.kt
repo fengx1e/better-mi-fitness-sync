@@ -1122,6 +1122,9 @@ private fun WorkoutsFusionGlassCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        } else {
+                            Text("暂无运动心率", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     if (w.exerciseSummaries.isNotEmpty()) {

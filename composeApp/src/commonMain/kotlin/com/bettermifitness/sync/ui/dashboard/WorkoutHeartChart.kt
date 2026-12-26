@@ -1,6 +1,17 @@
 package com.bettermifitness.sync.ui.dashboard
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.pointerInput
+import com.bettermifitness.sync.ui.components.LiquidGlassPill
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,30 +33,47 @@ import com.bettermifitness.sync.ui.components.GlassSectionTitle
 import com.bettermifitness.sync.ui.components.HealthPalette
 import com.bettermifitness.sync.ui.components.LiquidGlassCard
 
-private fun clockLabel(epoch: Long, seconds: Boolean): String {
+internal fun clockLabel(epoch: Long, seconds: Boolean): String {
     val day = (epoch + 8 * 3600L).mod(86400L)
     fun two(value: Long) = value.toString().padStart(2, '0')
     return "${two(day / 3600)}:${two(day / 60 % 60)}" + if (seconds) ":${two(day % 60)}" else ""
 }
 
 @Composable
-internal fun WorkoutHeartChart(timeline: WorkoutHeartTimeline) {
+internal fun WorkoutHeartChart(timeline: WorkoutHeartTimeline, exercise: Boolean = false) {
     val samples = timeline.samples
     val duration = timeline.end - timeline.start
     val caption = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.labelSmall.copy(color = caption)
     val measure = rememberTextMeasurer()
     val detail = timeline.intervalSec?.let { " · 间隔中位数 ${it.toString().removeSuffix(".0")} 秒" }.orEmpty()
-    GlassSectionTitle(title = "全程心率", subtitle = "${samples.size} 个采样点$detail")
-    LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.HeartRose, contentPadding = 18.dp) {
+    var selected by remember(timeline) { mutableIntStateOf(0) }
+    val points = if (exercise) timeline.points else emptyList()
+    val active = points.getOrNull(selected)
+    if (!exercise) GlassSectionTitle(title = "全程心率", subtitle = if (timeline.fromSportRecord) "小米运动明细" else "全天心率")
+    LiquidGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = HealthPalette.HeartRose, contentPadding = if (exercise) 10.dp else 18.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (samples.isEmpty() || duration <= 0) {
-                Text("本次训练时段缺少心率数据，请核对训练时间和手表同步状态。", style = style)
+            if (exercise) {
+                Text("动作心率  ·  ${clockLabel(timeline.start,true)}–${clockLabel(timeline.end,true)}", style = style)
+                active?.let {
+                    Text("第 ${it.set.setNumber} 组  ·  ${clockLabel(it.timeSec.toLong(),true)} 完成  ·  " +
+                        (it.bpm?.let { bpm -> "$bpm bpm" } ?: "心率缺失"),
+                        style = MaterialTheme.typography.labelMedium, color = HealthPalette.HeartRose)
+                }
+            } else if (samples.isNotEmpty()) Text("${samples.size} 个采样点$detail", style = style)
+            if ((samples.isEmpty() && !exercise) || duration <= 0) {
+                Text("该时段没有匹配的运动心率。", style = style)
                 return@Column
             }
-            val low = minOf(75, samples.minOf { it.second } - 6)
-            val high = maxOf(160, samples.maxOf { it.second } + 8)
-            Canvas(Modifier.fillMaxWidth().height(160.dp)) {
+            val low = minOf(75, (samples.minOfOrNull { it.second } ?: 90) - 6)
+            val high = maxOf(160, (samples.maxOfOrNull { it.second } ?: 150) + 8)
+            val touch = if (exercise) Modifier.pointerInput(timeline) {
+                val left = measure.measure("240", style).size.width + 6.dp.toPx()
+                detectTapGestures { p ->
+                    selected = timeline.closestPointIndex((p.x - left) / (size.width - left - 3.dp.toPx()))
+                }
+            } else Modifier
+            Canvas(Modifier.fillMaxWidth().height(if (exercise) 138.dp else 160.dp).then(touch)) {
                 val left = measure.measure("240", style).size.width + 6.dp.toPx()
                 val right = size.width - 3.dp.toPx()
                 val top = 8.dp.toPx()
@@ -81,24 +109,32 @@ internal fun WorkoutHeartChart(timeline: WorkoutHeartTimeline) {
                     } else path.lineTo(x(ts), y(bpm))
                 }
                 drawPath(path, HealthPalette.HeartRose, style = Stroke(width = 1.8.dp.toPx()))
-                for ((time, bpm) in timeline.markers) {
+                for (point in points) {
+                    val time = point.timeSec
+                    val bpm = point.bpm
                     val px = left + (right - left) * ((time - timeline.start) / duration).toFloat()
+                    val tint = if (active == point) HealthPalette.HubEmerald else caption
+                    drawLine(tint.copy(alpha = if (active == point) 0.95f else 0.45f),
+                        Offset(px, top), Offset(px, base), 1.4.dp.toPx(), pathEffect = dash)
                     if (bpm == null) {
-                        drawCircle(caption, 3.dp.toPx(), Offset(px, base), style = Stroke(1.5.dp.toPx()))
+                        drawCircle(tint, 4.dp.toPx(), Offset(px, base), style = Stroke(1.5.dp.toPx()))
                     } else {
                         val py = top + (high - bpm.toFloat()) * (base - top) / (high - low)
-                        drawCircle(HealthPalette.HeartRose, 3.5.dp.toPx(), Offset(px, py))
+                        drawCircle(tint, if (active == point) 5.dp.toPx() else 3.5.dp.toPx(), Offset(px, py))
                     }
                 }
             }
-            val legend = buildList {
-                if (timeline.markers.any { it.second != null }) add("● 完成组")
-                val unmatched = timeline.markers.count { it.second == null }
-                if (unmatched > 0) add("○ $unmatched 组未匹配到心率")
-                val missing = timeline.completedSets.size - timeline.markers.size
-                if (missing > 0) add("$missing 组缺少有效完成时间")
+            if (exercise) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                points.forEachIndexed { index, p ->
+                    LiquidGlassPill(selected = selected == index, accentColor = HealthPalette.HubEmerald, onClick = { selected = index }) {
+                        Text("#${p.set.setNumber}  ${clockLabel(p.timeSec.toLong(), true)}",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
-            if (legend.isNotEmpty()) Text(legend.joinToString(" · "), style = style)
+            val missing = timeline.completedSets.size - timeline.points.size
+            if (!exercise && missing > 0) Text("$missing 组缺少有效完成时间，无法定位到动作。", style = style)
             if (timeline.gaps.isNotEmpty()) {
                 val ranges = timeline.gaps.take(2).joinToString(" / ") { (a, b) ->
                     val seconds = a % 60L != 0L || b % 60L != 0L

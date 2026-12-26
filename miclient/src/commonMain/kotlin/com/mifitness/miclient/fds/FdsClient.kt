@@ -5,6 +5,7 @@ import com.mifitness.miclient.api.MiDataClient
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -88,14 +89,18 @@ class FdsClient(
     }
 
     suspend fun downloadDecrypted(meta: DownloadMeta): ByteArray {
-        val body = plainHttp.get(meta.url).bodyAsText()
+        val response = plainHttp.get(meta.url)
+        if (response.status.value !in 200..299) {
+            throw MiApiException.Server(response.status.value, "Sport file download failed")
+        }
+        val body = response.bodyAsText()
         if (body.isBlank()) {
             throw MiApiException.Unexpected("FDS download empty body")
         }
         return try {
-            FdsAes.decryptBase64Ciphertext(meta.objectKey, body)
+            FdsAes.decryptBase64Ciphertext(meta.objectKey, unwrapFdsBody(body))
         } catch (e: Exception) {
-            throw MiApiException.Unexpected("FDS AES decrypt failed: ${e.message}", e)
+            throw MiApiException.Unexpected("Unexpected sport file format")
         }
     }
 
@@ -119,4 +124,10 @@ class FdsClient(
     fun close() {
         plainHttp.close()
     }
+}
+
+// Depending on the upload client, even application/octet-stream can contain a JSON string.
+internal fun unwrapFdsBody(body: String): String {
+    val text = body.trim()
+    return if (text.startsWith('"')) Json.decodeFromString<String>(text) else text
 }

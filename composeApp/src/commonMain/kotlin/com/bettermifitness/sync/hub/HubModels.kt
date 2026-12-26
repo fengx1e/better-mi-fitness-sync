@@ -34,6 +34,10 @@ data class HubHeartRateRecord(
     val samples: List<List<Long>> = emptyList(),
 )
 
+/** Compact consecutive measured seconds. A missing reading always starts a new run. */
+@Serializable
+data class HubHeartRateRun(val startEpochSec: Long, val bpm: List<Int>)
+
 @Serializable
 data class HubMiWorkoutRecord(
     val id: String,
@@ -47,6 +51,8 @@ data class HubMiWorkoutRecord(
     val maxHr: Int? = null,
     val distanceMeters: Double? = null,
     val steps: Int? = null,
+    /** Absent on legacy snapshots. Empty means that this record has no usable detail. */
+    val heartRateRuns: List<HubHeartRateRun>? = null,
 )
 
 @Serializable
@@ -64,6 +70,7 @@ data class HubDayRecord(
     val sleep: HubSleepRecord? = null,
     val heartRate: HubHeartRateRecord? = null,
     val miWorkouts: List<HubMiWorkoutRecord> = emptyList(),
+    val sportHeartRateChecked: Boolean = false,
 )
 
 @Serializable
@@ -163,7 +170,7 @@ data class HubGangjiMeta(
 @Serializable
 data class HubSourceInfo(
     val app: String = "better-mi-fitness-sync",
-    val appVersion: String = "2.4.2-rc2",
+    val appVersion: String = "2.4.2-rc3",
     val miRegion: String = "cn",
 )
 
@@ -232,41 +239,75 @@ data class HubSetHeartRate(
     val hrRecoveryDropBpm: Int?,
 )
 
+data class WorkoutSetPoint(val set: HubExerciseSet, val timeSec: Double, val bpm: Int?)
+
 /** Sorted, timestamped workout samples. Gaps break the chart instead of interpolating absent readings. */
 data class WorkoutHeartTimeline(
     val start: Long,
     val end: Long,
     val samples: List<Pair<Long, Int>>,
     val completedSets: List<HubExerciseSet> = emptyList(),
+    val fromSportRecord: Boolean = false,
 ) {
     val intervalSec = samples.zipWithNext { a, b -> b.first - a.first }.sorted()
         .let { if (it.isEmpty()) null else (it[it.size / 2] + it[(it.size - 1) / 2]) / 2.0 }
-    val gapLimitSec = ((intervalSec ?: 60.0) * 1.5).coerceIn(5.0, 90.0)
-    // Put a marker on the line only where there was a reading during the set.
-    // A hollow marker on the time axis represents a missing match, never a synthetic BPM.
-    val markers = completedSets.mapNotNull { set ->
+    val gapLimitSec = if (fromSportRecord) 1.0 else ((intervalSec ?: 60.0) * 1.5).coerceIn(5.0, 90.0)
+    // Only a sample from the completion second can be labelled as that instant's BPM.
+    // The set window and recovery calculations are independent of this point.
+    val points = completedSets.mapNotNull { set ->
+        if (!set.done) return@mapNotNull null
         val time = set.completedAtMs?.div(1000.0) ?: set.endedAtSec?.toDouble() ?: return@mapNotNull null
-        if (time < start || time >= end + 1.0) return@mapNotNull null
-        val index = samples.binarySearchBy(time.toLong()) { it.first }.let { if (it < 0) -it - 2 else it }
-        val before = samples.getOrNull(index)
-        val after = samples.getOrNull(index + 1)
-        val seconds = set.durationSec?.takeIf { it > 0 } ?: 45
-        val bpm = when {
-            before == null -> null
-            time - before.first < 1 -> before.second.toDouble()
-            after != null && time - before.first <= seconds && after.first - before.first in 1L..gapLimitSec.toLong() ->
-                before.second + (after.second - before.second) * (time - before.first) / (after.first - before.first)
-            else -> null
-        }
-        time.coerceAtMost(end.toDouble()) to bpm
+        if (time <= 0 || time < start || time >= end + 1.0) return@mapNotNull null
+        val index = samples.binarySearchBy(time.toLong()) { it.first }
+        WorkoutSetPoint(set, time.coerceAtMost(end.toDouble()), samples.getOrNull(index)?.second)
     }
+    val markers get() = points.map { it.timeSec to it.bpm?.toDouble() }
+
+    fun closestPointIndex(fraction: Float): Int {
+        val time = start + fraction.coerceIn(0f, 1f).toDouble() * (end - start)
+        return points.indices.minByOrNull { kotlin.math.abs(points[it].timeSec - time) } ?: -1
+    }
+
     val gaps = buildList {
         var previous = start
-        for ((ts, _) in samples) {
-            if (ts - previous > gapLimitSec) add(previous to ts)
+        for ((index, point) in samples.withIndex()) {
+            val ts = point.first
+            if (ts - previous > gapLimitSec || (fromSportRecord && index == 0 && ts > start)) add(previous to ts)
             previous = ts
         }
-        if (end - previous > gapLimitSec) add(previous to end)
+        if (end - previous > gapLimitSec || (fromSportRecord && end > previous)) add(previous to end)
+    }
+
+    /**
+     * Use the first set's execution window and up to 90 s after the last set.
+     * For alternating exercises split at each change, without joining unrelated
+     * time spans or claiming that an estimated window is a measured start.
+     */
+    fun slicesFor(exercise: HubExercise): List<WorkoutHeartTimeline> {
+        val ids = exercise.sets.filter { it.done }.map { it.setId }.toSet()
+        if (ids.isEmpty() || end <= start) return emptyList()
+        val ordered = points.sortedBy { it.timeSec }
+        fun windowStart(p: WorkoutSetPoint): Long {
+            val at = p.timeSec.toLong()
+            return p.set.startedAtSec?.takeIf { it in start..at }
+                ?: (at - (p.set.durationSec?.takeIf { it > 0 } ?: 45))
+        }
+        return buildList {
+            var i = 0
+            while (i < ordered.size) {
+                if (ordered[i].set.setId !in ids) { i++; continue }
+                val first = i
+                while (i < ordered.size && ordered[i].set.setId in ids) i++
+                val lastTime = ordered[i - 1].timeSec.toLong()
+                val previous = ordered.getOrNull(first - 1)?.timeSec?.toLong()
+                val next = ordered.getOrNull(i)?.let(::windowStart)
+                val a = maxOf(start, windowStart(ordered[first]), previous?.plus(1) ?: start)
+                    .coerceAtMost(ordered[first].timeSec.toLong())
+                val b = minOf(end, lastTime + 90, next?.minus(1) ?: end).coerceAtLeast(lastTime)
+                val inSlice = samples.filter { it.first in a..b }
+                add(WorkoutHeartTimeline(a, b, inSlice, ordered.subList(first, i).map { it.set }, fromSportRecord))
+            }
+        }
     }
 }
 

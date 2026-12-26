@@ -4,8 +4,10 @@ import com.mifitness.miclient.api.MiDataClient
 import com.mifitness.miclient.fds.FdsClient
 import com.mifitness.miclient.fds.FdsKeys
 import com.mifitness.miclient.gps.GpsPoint
+import com.mifitness.miclient.gps.IndoorSportHeartRate
 import com.mifitness.miclient.gps.SportGpsBinary
 import com.mifitness.miclient.gps.SportRecordBinary
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -174,6 +176,21 @@ class MiDirectApi(private val client: MiDataClient) {
         val tz = base.gpsTzIn15Min ?: base.tzIn15Min ?: return base
         val proto = base.gpsProtoType ?: return base
         return try {
+            // A long strength session can have many sparse daily samples. Their count
+            // says nothing about coverage. Always prefer the watch's RECORD file.
+            if (proto == IndoorSportHeartRate.PROTOCOL) {
+                val samples = try {
+                    val record = fds.downloadSportFile(
+                        FdsClient.SportFileRequest(sid, ts, tz, proto, FdsKeys.FILE_TYPE_RECORD),
+                    )
+                    IndoorSportHeartRate.parse(record, ts, base.startTime, base.endTime, tz).toTimed()
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                return base.copy(sportHeartRateSeries = samples)
+            }
             var out = base
             // GPS route
             try {
