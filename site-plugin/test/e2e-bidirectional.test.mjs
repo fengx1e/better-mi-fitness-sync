@@ -308,7 +308,7 @@ test('3-End Bidirectional E2E: Health Hub <-> Super Unified Site <-> Laiyingde v
     format: 'laiyingde-backup',
     version: 2,
     exportedAt,
-    app: { version: '0.6.4', code: 35, exerciseIds: 2, planRevision: 2 },
+    app: { version: '0.6.5', code: 36, exerciseIds: 2, planRevision: 2 },
     templates: [
       {
         name: '推日',
