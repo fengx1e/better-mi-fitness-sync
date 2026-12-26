@@ -261,6 +261,21 @@ test('health ingest (gzip + merge + stale) + gangji backup + all 10 MCP tools wi
   assert.equal(putGangji.status, 200);
   assert.equal((await putGangji.json()).workouts, 1);
 
+  const ts = sampleGangjiBackup.exportedAt + 1;
+  const modern = { ...sampleGangjiBackup, exportedAt: ts, format: 'laiyingde-backup' };
+  const auth = { Authorization: 'Bearer ' + key };
+  const replacement = await req(env, '/laiyingde/v1/backup', {
+    method: 'PUT',
+    headers: { ...auth, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip',
+      'X-LaiYingDe-Exported-At': String(ts) },
+    body: gzipSync(JSON.stringify(modern)),
+  });
+  assert.equal(replacement.status, 200);
+  for (const prefix of ['gangji', 'laiyingde']) {
+    const snapshot = await req(env, '/hub/v1/' + prefix + '/export', { headers: auth });
+    assert.deepEqual((await snapshot.json()).backup, { ...modern, format: prefix + '-backup' });
+  }
+
   // 5. Export endpoint returns cleaned data for fitness app
   const expRes = await req(env, '/hub/v1/health/export?from=2026-12-07&to=2026-12-07', {
     headers: { Authorization: 'Bearer ' + key },
@@ -269,6 +284,10 @@ test('health ingest (gzip + merge + stale) + gangji backup + all 10 MCP tools wi
   const expJson = await expRes.json();
   assert.equal(expJson.days.length, 1);
   assert.equal(expJson.days[0].steps, 10670);
+  const light = await req(env, '/hub/v1/health/export?from=2026-12-07&to=2026-12-07&include_hr=false', {
+    headers: { Authorization: 'Bearer ' + key },
+  });
+  assert.equal((await light.json()).days[0].heartRate.samples, undefined);
 
   // 6. MCP initialize & tools/list
   const init = await mcpCall(env, 'initialize', { protocolVersion: '2026-07-28' });

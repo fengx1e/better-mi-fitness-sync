@@ -6,6 +6,25 @@
 
 ---
 
+## 来硬的 0.6.5 与旧版 v2 兼容
+
+二合一站点使用整合后的来硬的源码生成 44 个训练工具，加上 9 个健康与融合工具。两组同步路径 `/laiyingde/v1/*`、`/gangji/v1/*` 共用上传密钥、快照、变更队列及原有二合一站点的 `gangji_*` 表。保留已执行的迁移，升级无需清库。这里不涉及把另一套独立站点的 `laiyingde_*` 表合并到现有数据库。
+
+- `GET /hub/v1/laiyingde/export` 返回 `laiyingde-backup`。旧地址 `GET /hub/v1/gangji/export` 仅把外层标识改为 `gangji-backup`，兼容旧中枢。训练主键沿用 `gangji:<session>`，同一训练只保留一份。
+- `GET /hub/v1/health/export` 支持北京时间日期范围与 `include_hr=false`。未升级的原版训练站点返回 404 时，手机隐藏健康区域。新手机向旧站点同步时，仅在新同步路径返回 404 后改用旧路径、旧请求头和备份标识。
+- 先更新二合一站点，再升级中枢和来硬的。沿用原来的网关令牌、上传密钥和同步设置。只有开启「同步训练设置」才会上传排程。
+
+### 本地三端回归
+
+在 `site-plugin` 运行下列命令。默认读取中枢仓库旁的 `laiyingde` 目录，也可设置 `GANGJI_REPO`，或在命令后追加 `--gangji <来硬的整合工作树>`。测试使用构造数据，不读取真实健康记录。
+
+```sh
+node scripts/test-integrated.mjs
+node scripts/test-integrated.mjs --native
+```
+
+第一条命令构建独立版和二合一版，运行 Node 24、内存 SQLite、模拟 D1 及手机页面模块测试。第二条额外执行两端 JVM 测试，需要 JDK 21、Android SDK、手机项目的小米 AAR、PATH 中的 Gradle 9.7.1 和已缓存的 Gradle 依赖。手机使用真实勾选逻辑、序列化和压缩代码，站点处理上传及授权，中枢 Kotlin 读取两种导出并比对全程心率、单组恢复、体成分、计划和排程。断言失败会使测试退出。两端测试数据保存在各自的 `build/hub-e2e`。调试过程不连接线上网关和手表。
+
 ## 核心特性
 
 1. **严格私有双层鉴权**（与 `杠迹` 私有 Sites 方案完全一致）：

@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 class HubAggregatorTest {
-    private class InMemoryHubStore : HubLocalStore {
+    internal class InMemoryHubStore : HubLocalStore {
         private val days = linkedMapOf<String, HubDayRecord>()
         private val workouts = linkedMapOf<String, HubFitnessWorkout>()
         private var meta: HubGangjiMeta? = null
@@ -36,7 +36,7 @@ class HubAggregatorTest {
         override suspend fun clearAll() { days.clear(); workouts.clear(); meta = null }
     }
 
-    private class NoOpSiteSync(private val mockGangjiBackup: String? = null) : SiteSyncBridge {
+    internal class NoOpSiteSync(private val mockGangjiBackup: String? = null) : SiteSyncBridge {
         var lastPayload: String? = null
         override suspend fun loadStatus() = HubSiteConfigStatus(enabled = true, siteUrl = "https://x.test", hasGatewayToken = true, hasUploadKey = true)
         override suspend fun saveConfig(siteUrl: String, gatewayToken: String, uploadKey: String, enabled: Boolean, autoUploadAfterSync: Boolean) =
@@ -54,6 +54,66 @@ class HubAggregatorTest {
             } else {
                 GangjiPullResult(true, 200, hasData = false)
             }
+    }
+
+    @Test
+    fun timelineRetainsActualTimesAndBreaksAtMissingReadings() = runTest {
+        val store = InMemoryHubStore()
+        val agg = HubAggregator(store, NoOpSiteSync())
+        val t = 1765107600L
+        val readings = listOf(-1 to 195, 0 to 130, 5 to 198, 5 to 141, 10 to 133, 90 to 151, 95 to 124, 150 to 182)
+        store.upsertDays(listOf(HubDayRecord("2025-12-07", heartRate = HubHeartRateRecord(
+            samples = readings.map { (dt, bpm) -> listOf(t + dt, bpm.toLong()) },
+        ))))
+        store.upsertWorkouts(listOf(HubFitnessWorkout(
+            id = "test", name = "力量", date = "2025-12-07", startedAtSec = t, endedAtSec = t + 100,
+            exercises = listOf(HubExercise(name = "卧推", sets = listOf(
+                HubExerciseSet(setId = 1, setNumber = 1, weightKg = 70.0, endedAtSec = t + 95),
+                HubExerciseSet(setId = 2, setNumber = 2, weightKg = 70.0, endedAtSec = t + 60),
+            ))),
+        )))
+        val preview = agg.buildLocalWorkoutHrPreviews().single()
+        val timeline = assertNotNull(preview.timeline)
+        assertEquals(5, preview.matchedHrSamples)
+        assertEquals(151, preview.maxHr)
+        assertEquals(5.0, timeline.intervalSec)
+        assertEquals(listOf(124.0, null), timeline.markers.map { it.second })
+        assertEquals(listOf((t + 10) to (t + 90)), timeline.gaps)
+        assertEquals(182, preview.setHeartRates[1]?.postRest60sHr)
+    }
+
+    @Test
+    fun localBackupPreservesCycleRotationAndMatchesOnlyCompletedSets() = runTest {
+        val store = InMemoryHubStore()
+        val agg = HubAggregator(store, NoOpSiteSync())
+        val t = 1765107600L
+        val raw = """
+            {
+              "format":"gangji-backup","version":2,
+              "templates":[{"ref":7,"name":"A","moves":[{"name":"卧推","sets":[[0,800,8,0]]}],"cycle":{"weeks":[{"load":90}]}},
+                           {"ref":8,"name":"B","moves":[]}],
+              "personal":{"trainingSettings":{"schedule":{"method":"rotate","order":[7,8],"since":1}}},
+              "history":[{"session":"a","templateId":7,"startedAt":${(t-300)*1000},"endedAt":${(t+300)*1000},
+                "moves":[{"name":"卧推","sets":[[1,800,8,1],[2,800,8,0],[3,800,8,1]]}],
+                "kept":[{"name":"平板支撑","log":"time","sets":[[4,0,90,1]]}],
+                "marks":{"1":{"at":${t*1000+500}},"2":{"at":${t*1000}},"4":{"at":${(t+200)*1000}}}}]
+            }
+        """.trimIndent()
+        agg.importGangjiBackupJson(raw)
+        agg.importGangjiBackupJson(raw.replace("gangji-backup", "laiyingde-backup"))
+        assertEquals(1, store.loadWorkouts(10).size)
+        val meta = assertNotNull(store.loadGangjiMeta())
+        assertEquals("B", agg.resolveScheduledPlan("2025-12-07", meta)?.name)
+        assertNotNull(meta.plans.first().cycle)
+        assertNotNull(meta.plans.first().moves)
+        val samples = listOf(-45 to 185, -44 to 120, 0 to 152, 1 to 190, 45 to 94, 46 to 115, 90 to 112,
+            91 to 90, 110 to 150, 200 to 132).map { (offset, bpm) -> listOf(t + offset, bpm.toLong()) }
+        store.upsertDays(listOf(HubDayRecord("2025-12-07", heartRate = HubHeartRateRecord(samples = samples))))
+        val preview = agg.buildLocalWorkoutHrPreviews().single()
+        assertEquals(190, preview.maxHr)
+        assertEquals(setOf(1, 4), preview.setHeartRates.keys)
+        assertEquals(HubSetHeartRate(136.0, 152, 112, 40), preview.setHeartRates[1])
+        assertEquals(HubSetHeartRate(141.0, 150, null, null), preview.setHeartRates[4])
     }
 
     @Test

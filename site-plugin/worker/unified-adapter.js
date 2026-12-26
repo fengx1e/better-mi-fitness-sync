@@ -635,20 +635,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
         if (request.method !== 'GET') return json({ ok: false, error: 'method_not_allowed' }, 405);
         const hs = await loadHealthSnapshot(db);
         if (!hs) return json({ ok: true, timeZone: 'Asia/Shanghai', days: [], workouts: [] });
-        const from = url.searchParams.get('from');
-        const to = url.searchParams.get('to');
-        const includeHr = url.searchParams.get('include_hr') !== 'false';
-        let days = hs.data.days || [];
-        if (from && isValidDateStr(from)) days = days.filter(d => d.date >= from);
-        if (to && isValidDateStr(to)) days = days.filter(d => d.date <= to);
-        if (!includeHr) {
-          days = days.map(d => {
-            if (!d?.heartRate) return d;
-            const { samples: _omit, ...hrSummary } = d.heartRate;
-            return { ...d, heartRate: hrSummary };
-          });
-        }
-        return json({ ok: true, timeZone: 'Asia/Shanghai', exportedAt: hs.exportedAt, receivedAt: hs.receivedAt, days, workouts: hs.data.workouts || [] });
+        return json(healthExport(hs, url.searchParams));
       }
 
       if (endpoint === 'hub-gangji-export') {
@@ -661,7 +648,7 @@ const __MI_HUB__ = (function (gangjiDeps) {
           hasData: true,
           exportedAt: gs.backup?.exportedAt ?? null,
           receivedAt: gs.receivedAt ?? null,
-          backup: gs.backup,
+          backup: { ...gs.backup, format: url.pathname.endsWith('/laiyingde/export') ? 'laiyingde-backup' : 'gangji-backup' },
         });
       }
 
@@ -690,7 +677,7 @@ export default {
     if (pathname === '/hub/v1/status') return __MI_HUB__.handleHubRest(request, env.DB, 'hub-status');
     if (pathname === '/hub/v1/health') return __MI_HUB__.handleHubRest(request, env.DB, 'hub-health');
     if (pathname === '/hub/v1/health/export') return __MI_HUB__.handleHubRest(request, env.DB, 'hub-export');
-    if (pathname === '/hub/v1/gangji/export') return __MI_HUB__.handleHubRest(request, env.DB, 'hub-gangji-export');
+    if (pathname === '/hub/v1/gangji/export' || pathname === '/hub/v1/laiyingde/export') return __MI_HUB__.handleHubRest(request, env.DB, 'hub-gangji-export');
 
     if (pathname === '/mcp' && request.method === 'POST') {
       const cloned = request.clone();

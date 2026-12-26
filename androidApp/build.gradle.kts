@@ -4,14 +4,14 @@ plugins {
 }
 
 // Tag-driven releases: -PversionName=1.2.3 -PversionCode=1002003
-// or env VERSION_NAME / VERSION_CODE. Local defaults mirror v1.0.4 release metadata.
+// or env VERSION_NAME / VERSION_CODE. Keep the local version above the previous device build.
 fun appVersionProp(name: String, envKey: String, default: String): String =
     (findProperty(name) as String?)?.takeIf { it.isNotBlank() }
         ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
         ?: default
 
-val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "1.0.6")
-val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "1000006").toInt()
+val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "2.4.1")
+val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "2004001").toInt()
 
 android {
     namespace = "com.bettermifitness.sync"
