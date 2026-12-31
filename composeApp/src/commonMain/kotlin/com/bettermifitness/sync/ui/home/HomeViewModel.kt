@@ -16,6 +16,7 @@ import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.ui.SyncMetric
 import com.bettermifitness.sync.util.RelativeTime
 import com.mifitness.miclient.api.MiApiException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ data class HomeUiState(
     val profileError: String? = null,
     /** False until the first hot-snapshot emission — screens hold skeleton. */
     val prefsReady: Boolean = false,
+    val hasSynced: Boolean = false,
     val lastSyncLabel: String = L10n.text(L10n.homeNever),
     val lastSyncStatusTitle: String = L10n.text(L10n.outcomeNotSynced),
     val lastSyncDetail: String = L10n.text(L10n.outcomeIdleDetail),
@@ -115,6 +117,7 @@ class HomeViewModel(
                 profile = profile,
                 profileError = profileError,
                 prefsReady = prefsSnap.ready,
+                hasSynced = !prefsSnap.lastSync.isNullOrBlank(),
                 lastSyncLabel = RelativeTime.format(prefsSnap.lastSync),
                 lastSyncStatusTitle = SyncOutcomeLabels.title(prefsSnap.lastSyncStatus),
                 lastSyncDetail = SyncOutcomeLabels.detail(
@@ -155,13 +158,16 @@ class HomeViewModel(
         ),
     )
 
+    private var profileJob: Job? = null
+
     init {
         loadProfile()
         refreshHealthReadiness()
     }
 
     fun loadProfile() {
-        viewModelScope.launch {
+        if (profileJob?.isActive == true || session.needsReLogin.value) return
+        profileJob = viewModelScope.launch {
             if (!session.isActive) {
                 profileErrorState.value = L10n.text(L10n.homeSignedIn)
                 return@launch

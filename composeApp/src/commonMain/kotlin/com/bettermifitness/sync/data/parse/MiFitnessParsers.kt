@@ -20,6 +20,7 @@ import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.api.WorkoutTimedSample
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
@@ -461,12 +462,13 @@ object MiFitnessParsers {
     fun parseWorkout(entry: SportRecordEntry): WorkoutSession? {
         return try {
             val payload = json.parseToJsonElement(entry.value).jsonObject
-            val startTs = payload["start_time"]?.jsonPrimitive?.longOrNull
+            val startTs = payload["start_time"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 }
                 ?: entry.time.takeIf { it > 0 }
                 ?: return null
             val durationSec = payload["duration"]?.jsonPrimitive?.longOrNull ?: 0L
-            val endTs = payload["end_time"]?.jsonPrimitive?.longOrNull
-                ?: (startTs + durationSec).takeIf { durationSec > 0 }
+            // A completed watch record can have end_time=0, even with a valid duration.
+            val endTs = payload["end_time"]?.jsonPrimitive?.longOrNull?.takeUnless { it == 0L }
+                ?: (startTs + durationSec).takeIf { durationSec > 0 && it > startTs }
                 ?: return null
             if (endTs <= startTs) return null
             // Prefer string category / key from APK sport reports; sport_type may be int or string.
@@ -485,9 +487,17 @@ object MiFitnessParsers {
             val version = payload["version"]?.jsonPrimitive?.intOrNull ?: 0
             val protoType = payload["proto_type"]?.jsonPrimitive?.intOrNull
                 ?: payload["sport_type"]?.jsonPrimitive?.intOrNull
-            val did = payload["did"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-            val tz = payload.miTimezoneOrNull()
-            val gpsTime = payload["time"]?.jsonPrimitive?.longOrNull ?: startTs
+            val did = payload["did"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: entry.sid?.takeIf { it.isNotBlank() && it != "null" }
+            val tz = payload.miTimezoneOrNull()?.takeIf { it in -56..56 }
+                ?: entry.zoneOffset?.let {
+                    when {
+                        it in -56..56 -> it
+                        it in -50400..50400 && it % 900 == 0 -> it / 900
+                        else -> null
+                    }
+                }
+            val gpsTime = payload["time"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 } ?: startTs
             // FDS files exist when report version > 0 (Mi FitnessFDSDataGetter).
             val canFetchFds = version > 0 && !did.isNullOrBlank() && protoType != null && tz != null
             val maxH = payload.doubleField("max_height")
@@ -546,42 +556,6 @@ object MiFitnessParsers {
             null
         }
     }
-
-    private fun JsonObject.doubleField(name: String): Double? {
-        val el = this[name] ?: return null
-        return try {
-            el.jsonPrimitive.doubleOrNull
-                ?: el.jsonPrimitive.content.toDoubleOrNull()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun JsonObject.intField(name: String): Int? {
-        val el = this[name] ?: return null
-        return try {
-            el.jsonPrimitive.intOrNull
-                ?: el.jsonPrimitive.doubleOrNull?.toInt()
-                ?: el.jsonPrimitive.content.toIntOrNull()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun JsonObject.longField(name: String): Long? {
-        val el = this[name] ?: return null
-        return try {
-            el.jsonPrimitive.longOrNull
-                ?: el.jsonPrimitive.doubleOrNull?.toLong()
-                ?: el.jsonPrimitive.content.toLongOrNull()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /** Mi `timezone` field: offset in units of 15 minutes (28 → UTC+7). */
-    private fun JsonObject.miTimezoneOrNull(): Int? =
-        this["timezone"]?.jsonPrimitive?.intOrNull
 
     /**
      * Mirrors `DayNightSleepReport.isValidSleep`: bed/wake anchors plus a
@@ -763,3 +737,39 @@ object MiFitnessParsers {
         return stages
     }
 }
+
+private fun JsonObject.doubleField(name: String): Double? {
+    val el = this[name] ?: return null
+    return try {
+        el.jsonPrimitive.doubleOrNull
+            ?: el.jsonPrimitive.content.toDoubleOrNull()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun JsonObject.intField(name: String): Int? {
+    val el = this[name] ?: return null
+    return try {
+        el.jsonPrimitive.intOrNull
+            ?: el.jsonPrimitive.doubleOrNull?.toInt()
+            ?: el.jsonPrimitive.content.toIntOrNull()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun JsonObject.longField(name: String): Long? {
+    val el = this[name] ?: return null
+    return try {
+        el.jsonPrimitive.longOrNull
+            ?: el.jsonPrimitive.doubleOrNull?.toLong()
+            ?: el.jsonPrimitive.content.toLongOrNull()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** Mi `timezone` field: offset in units of 15 minutes (28 → UTC+7). */
+private fun JsonObject.miTimezoneOrNull(): Int? =
+    this["timezone"]?.jsonPrimitive?.intOrNull

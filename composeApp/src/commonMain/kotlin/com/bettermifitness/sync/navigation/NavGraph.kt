@@ -2,9 +2,17 @@ package com.bettermifitness.sync.navigation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -14,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,10 +55,13 @@ import com.bettermifitness.sync.ui.settings.SettingsViewModel
 import com.bettermifitness.sync.ui.sync.SyncScreen
 import com.bettermifitness.sync.ui.viewer.HealthDataViewerScreen
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 import org.koin.compose.viewmodel.sharedKoinViewModel
+import org.koin.core.parameter.parametersOf
 
 private object Routes {
     const val HOME = "home"
+    const val RENEW = "renew"
     const val SETTINGS = "settings"
     const val SYNC = "sync"
     const val HEALTH_DATA = "health_data"
@@ -147,6 +159,17 @@ fun NavGraph() {
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }
+                composable(Routes.RENEW) { entry ->
+                    val dashboard: HealthDashboardViewModel = entry.sharedKoinViewModel(navController)
+                    LoginScreen(
+                        viewModel = koinViewModel(viewModelStoreOwner = entry) { parametersOf(true) },
+                        onCancelRenewal = { navController.popBackStack() },
+                        onLoginSuccess = {
+                            dashboard.onLoginRestored()
+                            navController.popBackStack()
+                        },
+                    )
+                }
                 composable(Routes.SETTINGS) { entry ->
                     SettingsScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
@@ -232,6 +255,10 @@ private fun MainLiquidGlassShell(
     val settingsViewModel: SettingsViewModel = entry.sharedKoinViewModel(navController)
 
     val homeState by homeViewModel.uiState.collectAsState()
+    val needsReLogin by koinInject<MiSessionManager>().needsReLogin.collectAsState()
+    val onReLogin: (() -> Unit)? = if (needsReLogin) {
+        { navController.navigate(Routes.RENEW) { launchSingleTop = true } }
+    } else null
     var selectedTab by rememberSaveable { mutableStateOf(MainTabs.OVERVIEW) }
 
     LaunchedEffect(Unit) {
@@ -252,47 +279,58 @@ private fun MainLiquidGlassShell(
             GlassDockItem(id = MainTabs.PROFILE, label = "我的", icon = AppIcons.Settings),
         )
     }
-    val dockBottomPadding = PaddingValues(bottom = 108.dp)
+    val dockBottomPadding = PaddingValues(bottom = 12.dp)
+    val tabs = rememberSaveableStateHolder()
 
     LiquidGlassBackdrop {
-        Box(modifier = Modifier.fillMaxSize()) {
-            when (selectedTab) {
-                MainTabs.OVERVIEW -> HealthDashboardScreen(
-                    viewModel = dashboardViewModel,
-                    bottomPadding = dockBottomPadding,
-                    onOpenSiteHub = onOpenSiteHub,
-                    onOpenDetailedCompare = onOpenHealthData,
-                    onOpenDetail = onOpenDetail,
-                )
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Measure the dock with its actual font scale and system insets, outside the scroll area.
+            Box(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()) {
+                tabs.SaveableStateProvider(selectedTab) {
+                    when (selectedTab) {
+                        MainTabs.OVERVIEW -> HealthDashboardScreen(
+                            viewModel = dashboardViewModel,
+                            onReLogin = onReLogin,
+                            bottomPadding = dockBottomPadding,
+                            onOpenSiteHub = onOpenSiteHub,
+                            onOpenDetailedCompare = onOpenHealthData,
+                            onOpenDetail = onOpenDetail,
+                        )
 
-                MainTabs.SYNC -> SyncHubTabScreen(
-                    homeViewModel = homeViewModel,
-                    siteHubViewModel = siteHubViewModel,
-                    bottomPadding = dockBottomPadding,
-                    onOpenAdvancedSync = onOpenSync,
-                    onOpenSiteHubConfig = onOpenSiteHub,
-                    onOpenHealthCompare = onOpenHealthData,
-                )
+                        MainTabs.SYNC -> SyncHubTabScreen(
+                            homeViewModel = homeViewModel,
+                            onReLogin = onReLogin,
+                            siteHubViewModel = siteHubViewModel,
+                            bottomPadding = dockBottomPadding,
+                            onOpenAdvancedSync = onOpenSync,
+                            onOpenSiteHubConfig = onOpenSiteHub,
+                            onOpenHealthCompare = onOpenHealthData,
+                        )
 
-                MainTabs.PROFILE -> SettingsScreen(
-                    viewModel = settingsViewModel,
-                    onBack = {},
-                    onLogout = onLogout,
-                    showBackButton = false,
-                    bottomPadding = dockBottomPadding,
-                    profileName = homeState.profile?.result?.name,
-                    onOpenDebug = onOpenDebug,
-                    onOpenHealthData = onOpenHealthData,
-                )
+                        MainTabs.PROFILE -> SettingsScreen(
+                            viewModel = settingsViewModel,
+                            onBack = {},
+                            onLogout = onLogout,
+                            showBackButton = false,
+                            bottomPadding = dockBottomPadding,
+                            profileName = homeState.profile?.result?.name,
+                            onReLogin = onReLogin,
+                            onOpenDebug = onOpenDebug,
+                            onOpenHealthData = onOpenHealthData,
+                        )
+                    }
+                }
             }
-
             LiquidGlassDock(
                 items = dockItems,
                 selectedId = selectedTab,
                 onSelect = { selectedTab = it },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding(),
+                modifier = Modifier.widthIn(max = 680.dp),
             )
         }
     }

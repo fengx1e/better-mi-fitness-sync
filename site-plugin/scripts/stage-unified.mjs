@@ -38,7 +38,7 @@ for (const file of readdirSync(join(distUnified, 'drizzle'))) {
   }
 }
 
-console.log(`Staged Super Unified Site (Gangji 0.6.0 + Mi Health Hub) into ${dest}`);
-console.log('  - server/index.js (53 MCP tools: 44 Gangji + 9 Mi Health Fusion)');
+console.log(`Staged Super Unified Site (LaiYingDe + Mi Health Hub) into ${dest}`);
+console.log('  - server/index.js (53 MCP tools: 44 LaiYingDe + 9 Mi Health Fusion)');
 console.log('  - drizzle/0000_sync.sql .. 0003_health_hub.sql');
 console.log('  - .openai/hosting.json (existing Site project ID untouched)');

@@ -76,14 +76,16 @@ import com.bettermifitness.sync.ui.components.PrimaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
+import com.bettermifitness.sync.update.UpdateEntry
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
 
 @Composable
-fun LoginScreen(onLoginSuccess: () -> Unit) {
-    val viewModel = remember {
-        KoinPlatform.getKoin().get<LoginViewModel>()
-    }
+fun LoginScreen(
+    onLoginSuccess: () -> Unit,
+    onCancelRenewal: (() -> Unit)? = null,
+    viewModel: LoginViewModel = remember { KoinPlatform.getKoin().get<LoginViewModel>() },
+) {
     val state by viewModel.uiState.collectAsState()
 
     // Leave login before clearing the flag so Back cannot land on OTP/browser again.
@@ -103,6 +105,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
             isLoading = state.isLoading,
             errorMessage = state.errorMessage,
             onSignIn = viewModel::signIn,
+            onCancelRenewal = onCancelRenewal,
         )
 
         LoginStep.Otp -> OtpStep(
@@ -156,6 +159,7 @@ private fun CredentialsStep(
     isLoading: Boolean,
     errorMessage: String?,
     onSignIn: () -> Unit,
+    onCancelRenewal: (() -> Unit)?,
 ) {
     LiquidGlassBackdrop {
         Column(
@@ -182,7 +186,8 @@ private fun CredentialsStep(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                L10n.string(L10n.loginSubtitle),
+                if (onCancelRenewal != null) "请登录原来的小米账号，保留本地记录与同步设置。"
+                else L10n.string(L10n.loginSubtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -235,6 +240,9 @@ private fun CredentialsStep(
                 }
             }
 
+            if (onCancelRenewal != null) {
+                TextButton(onClick = onCancelRenewal, enabled = !isLoading) { Text("稍后登录") }
+            }
             Spacer(Modifier.height(20.dp))
             Text(
                 L10n.string(L10n.loginPrivacy),
@@ -242,6 +250,7 @@ private fun CredentialsStep(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+            UpdateEntry(compact = true)
         }
     }
 }

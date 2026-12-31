@@ -31,6 +31,11 @@ data class SiteHubUiState(
     val lastExportPath: String? = null,
 )
 
+internal val SiteHubUiState.hasEdits: Boolean
+    get() = siteUrlInput.trim() != configStatus.siteUrl || gatewayTokenInput.isNotBlank() ||
+        uploadKeyInput.isNotBlank() || enabledInput != configStatus.enabled ||
+        autoUploadInput != configStatus.autoUploadAfterSync
+
 class SiteHubViewModel(
     private val localStore: HubLocalStore,
     private val siteSync: SiteSyncBridge,
@@ -129,7 +134,7 @@ class SiteHubViewModel(
             _uiState.update { it.copy(busyAction = "测试私有 Sites 连接中...", statusBanner = null) }
             val res = siteSync.testConnection()
             val detail = if (res.success) {
-                "连接成功（HTTP ${res.httpCode}）：远端健康 ${res.remoteHealthDays ?: 0} 天 · 杠迹训练 ${res.remoteGangjiWorkouts ?: 0} 次"
+                "连接成功（HTTP ${res.httpCode}）：远端健康 ${res.remoteHealthDays ?: 0} 天 · 「来硬的」训练 ${res.remoteGangjiWorkouts ?: 0} 次"
             } else {
                 "连接失败：${res.message}"
             }
@@ -186,7 +191,7 @@ class SiteHubViewModel(
                     val msg = if (summary.workoutsImported == 0 && summary.bodyMeasurementsImported == 0 && summary.plansImported == 0) {
                         "远端站点暂无「来硬的」备份，请先在「来硬的」同步一次"
                     } else {
-                        "已汇总来硬的数据：${summary.workoutsImported} 次训练 · ${summary.bodyMeasurementsImported} 条体成分 · ${summary.plansImported} 个计划"
+                        "已汇总「来硬的」数据：${summary.workoutsImported} 次训练 · ${summary.bodyMeasurementsImported} 条体成分 · ${summary.plansImported} 个计划"
                     }
                     _uiState.update {
                         it.copy(
@@ -202,7 +207,7 @@ class SiteHubViewModel(
                     _uiState.update {
                         it.copy(
                             busyAction = null,
-                            statusBanner = e.message ?: "拉取来硬的数据失败",
+                            statusBanner = e.message ?: "拉取「来硬的」数据失败",
                             statusIsError = true,
                         )
                     }
@@ -213,7 +218,7 @@ class SiteHubViewModel(
 
     fun importLocalGangjiBackup(readResult: Result<String>) {
         viewModelScope.launch {
-            _uiState.update { it.copy(busyAction = "正在解析本地来硬的备份文件...", statusBanner = null) }
+            _uiState.update { it.copy(busyAction = "正在读取「来硬的」本地备份…", statusBanner = null) }
             val result = readResult.mapCatching { raw ->
                 aggregator.importGangjiBackupJson(raw)
             }
@@ -226,7 +231,7 @@ class SiteHubViewModel(
                             busyAction = null,
                             localStats = stats,
                             workoutPreviews = previews,
-                            statusBanner = "已离线导入来硬的备份：${summary.workoutsImported} 次训练 · ${summary.bodyMeasurementsImported} 条体成分 · ${summary.plansImported} 个计划",
+                            statusBanner = "已离线导入「来硬的」备份：${summary.workoutsImported} 次训练 · ${summary.bodyMeasurementsImported} 条体成分 · ${summary.plansImported} 个计划",
                             statusIsError = false,
                         )
                     }

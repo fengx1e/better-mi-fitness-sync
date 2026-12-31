@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -54,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bettermifitness.sync.hub.WorkoutHeartTimeline
 import com.bettermifitness.sync.ui.icons.AppIcon
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.DrawableResource
@@ -76,6 +80,25 @@ object HealthPalette {
     val Spo2Cyan = Color(0xFF0EA5E9)
     val WeightViolet = Color(0xFFA855F7)
     val HubEmerald = Color(0xFF10A37F)
+}
+
+/** High-contrast text variants keep categorical colors for rings, curves and badges. */
+@Composable
+fun Color.metricInk(): Color {
+    val dark = isSystemInDarkTheme()
+    return when (this) {
+        HealthPalette.StepsCoral -> if (dark) Color(0xFFFF997E) else Color(0xFFAB3115)
+        HealthPalette.CaloriesAmber -> if (dark) Color(0xFFFFCA75) else Color(0xFF844600)
+        HealthPalette.SleepIndigo, HealthPalette.SleepDeep ->
+            if (dark) Color(0xFFB4B2FF) else Color(0xFF4742B6)
+        HealthPalette.HeartRose, HealthPalette.HeartSoft ->
+            if (dark) Color(0xFFFF90A6) else Color(0xFFB31542)
+        HealthPalette.DistanceMint, HealthPalette.HubEmerald ->
+            if (dark) Color(0xFF62E0BE) else Color(0xFF006951)
+        HealthPalette.Spo2Cyan -> if (dark) Color(0xFF7AD8FF) else Color(0xFF006699)
+        HealthPalette.WeightViolet -> if (dark) Color(0xFFD2ACFF) else Color(0xFF7729AD)
+        else -> this
+    }
 }
 
 /**
@@ -331,13 +354,13 @@ fun LiquidGlassDock(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
+                .height(46.dp + with(density) { 16.sp.toDp() })
                 .shadow(
                     elevation = if (dark) 12.dp else 16.dp,
                     shape = dockShape,
@@ -394,7 +417,7 @@ fun LiquidGlassDock(
                 ),
             )
 
-            // Sliding Liquid Glass Lens (inspired by gangji glass.css / glass.js)
+            // Sliding Liquid Glass Lens (inspired by LaiYingDe glass.css / glass.js)
             Box(
                 modifier = Modifier
                     .offset { IntOffset(lensOffsetPx.roundToInt(), 0) }
@@ -471,7 +494,7 @@ fun LiquidGlassDock(
 }
 
 /**
- * Full-width frosted segmented selector with a sliding Liquid Glass lens (matching gangji `.glass-track`).
+ * Full-width frosted segmented selector with a sliding Liquid Glass lens (matching LaiYingDe `.glass-track`).
  */
 @Composable
 fun <T> LiquidGlassSegmentedTrack(
@@ -500,7 +523,7 @@ fun <T> LiquidGlassSegmentedTrack(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .height(32.dp + with(LocalDensity.current) { 16.sp.toDp() })
             .clip(trackShape)
             .background(trackBg)
             .padding(3.dp),
@@ -651,7 +674,6 @@ fun SleepStageProportionBar(
     awakeMinutes: Int,
     modifier: Modifier = Modifier,
 ) {
-    val total = (deepMinutes + lightMinutes + remMinutes + awakeMinutes).coerceAtLeast(1)
     val segments = listOf(
         deepMinutes to HealthPalette.SleepDeep,
         lightMinutes to HealthPalette.SleepLight,
@@ -668,10 +690,9 @@ fun SleepStageProportionBar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         segments.forEach { (mins, color) ->
-            val weight = (mins.toFloat() / total.toFloat()).coerceAtLeast(0.03f)
             Box(
                 modifier = Modifier
-                    .weight(weight)
+                    .weight(mins.toFloat())
                     .fillMaxSize()
                     .clip(RoundedCornerShape(4.dp))
                     .background(color),
@@ -680,62 +701,38 @@ fun SleepStageProportionBar(
     }
 }
 
-/**
- * Mini heart rate sparkline curve with translucent rose area gradient.
- */
+/** The horizontal axis is elapsed time. Preserve single observations, peaks and missing intervals. */
 @Composable
-fun HeartRateSparkline(
-    values: List<Int>,
+internal fun HeartRateSparkline(
+    timeline: WorkoutHeartTimeline,
     modifier: Modifier = Modifier,
     lineColor: Color = HealthPalette.HeartRose,
 ) {
-    if (values.size < 2) return
-    val minVal = (values.minOrNull() ?: 50).toFloat()
-    val maxVal = (values.maxOrNull() ?: 120).toFloat()
-    val span = (maxVal - minVal).coerceAtLeast(10f)
-    // Downsample to <= 48 smooth points for crisp rendering
-    val pts = if (values.size > 48) {
-        val step = (values.size - 1).toFloat() / 47f
-        List(48) { i -> values[(i * step).toInt().coerceIn(values.indices)] }
-    } else {
-        values
-    }
-
+    val points = timeline.samples
+    if (points.isEmpty()) return
+    val min = points.minOf { it.second }
+    val max = points.maxOf { it.second }
+    val span = (max - min).coerceAtLeast(10)
+    val mid = (min + max) / 2f
+    val duration = timeline.end - timeline.start
     Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val padY = h * 0.14f
-        val drawH = h - padY * 2f
-        val stepX = w / (pts.size - 1).coerceAtLeast(1)
-
-        val linePath = Path()
-        val fillPath = Path()
-        pts.forEachIndexed { i, v ->
-            val x = i * stepX
-            val y = padY + drawH * (1f - ((v - minVal) / span))
-            if (i == 0) {
-                linePath.moveTo(x, y)
-                fillPath.moveTo(x, h)
-                fillPath.lineTo(x, y)
+        val path = Path()
+        val dot = 1.8.dp.toPx()
+        val plotWidth = (size.width - 2f * dot).coerceAtLeast(1f)
+        val gap = timeline.gapLimitSec
+        points.forEachIndexed { i, (time, bpm) ->
+            val x = if (duration <= 0) size.width / 2 else dot + plotWidth * (time - timeline.start) / duration
+            val y = size.height * (0.5f - 0.78f * (bpm - mid) / span)
+            if (i == 0 || time - points[i - 1].first > gap) {
+                path.moveTo(x, y)
+                if (i == points.lastIndex || points[i + 1].first - time > gap) {
+                    drawCircle(lineColor, dot, Offset(x, y))
+                }
             } else {
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
+                path.lineTo(x, y)
             }
         }
-        fillPath.lineTo(w, h)
-        fillPath.close()
-
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = 0.28f), Color.Transparent),
-            ),
-        )
-        drawPath(
-            path = linePath,
-            color = lineColor,
-            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+        drawPath(path, lineColor, style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -788,9 +785,9 @@ fun ReadinessGaugeArc(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = "能量",
+                text = "分",
                 style = MaterialTheme.typography.labelSmall,
-                color = accentColor,
+                color = accentColor.metricInk(),
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -803,26 +800,58 @@ fun GlassSectionTitle(
     subtitle: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom,
-    ) {
+    GlassPair(modifier.padding(horizontal = 2.dp)) {
         Text(
-            text = title,
+            title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
         )
         if (!subtitle.isNullOrBlank()) {
-            Spacer(Modifier.width(8.dp))
             Text(
-                text = subtitle,
+                subtitle,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** Move a trailing value or badge intact onto the next line when space runs out. */
+@Composable
+fun GlassPair(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        content = { content() },
+    )
+}
+
+@Composable
+fun HubHeading(title: String, trailing: @Composable () -> Unit = {}) {
+    GlassPair {
+        Text(
+            title,
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        trailing()
+    }
+}
+
+/** Equal-width buttons with an entire extra row for large text, not a clipped label. */
+@Composable
+fun GlassActions(content: @Composable FlowRowScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            maxItemsInEachRow = if (maxWidth < 236.dp * LocalDensity.current.fontScale) 1 else 2,
+            content = content,
+        )
     }
 }

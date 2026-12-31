@@ -177,7 +177,7 @@ function mergeHealthSnapshots(existing, incoming) {
     if (d && typeof d.date === 'string') dayMap.set(d.date, d);
   }
   for (const d of incoming.days || []) {
-    if (d && typeof d.date === 'string') dayMap.set(d.date, d);
+    if (d && typeof d.date === 'string') dayMap.set(d.date, mergeSportDay(dayMap.get(d.date), d));
   }
   const mergedDays = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 

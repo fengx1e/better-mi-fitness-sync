@@ -2,15 +2,23 @@
 
 > Forked from [ilyasaftr/better-mi-fitness-sync](https://github.com/ilyasaftr/better-mi-fitness-sync) · MIT License
 
-集 **中国区小米运动健康精准同步（Health Connect）**、**本地 SQLite 健康与训练数据主库**、**杠迹（来硬的）力量训练×手表心率融合** 与 **私有 ChatGPT Sites MCP 插件（`site-plugin/`）** 于一体的个人运动健康数据中心。
+集 **中国区小米运动健康精准同步（Health Connect）**、**本地 SQLite 健康与训练数据主库**、**「来硬的」力量训练×手表心率融合** 与 **私有 ChatGPT Sites MCP 插件（`site-plugin/`）** 于一体的个人运动健康数据中心。
+
+### Android 2.5.0
+
+- 在「我的 → 应用更新」或登录页底部检查正式版。第一次从旧版升级，请先下载下方 APK 覆盖安装，保留原有数据。详见[应用内更新与发布校验](docs/android-updates.md)。
+- 概览支持查看历史日期。近 7 日均值和趋势截至所选日期，缺少睡眠或静息心率基线时不计算恢复分。心率区间按采样点统计，图表保留缺测时段。
+- 训练详情优先显示小米运动明细。全程图包含休息，动作图标出真实组完成时间。在同一手机的「来硬的」0.6.6 里打开「我的 → 显示训练心率」即可按训练读取。
+- 如需离线导入，在「同步 → 训练与备份 → 导入与站点」选择「导入『来硬的』备份」。本地导入不需要站点凭据。
 
 ### v2.0.0 新增架构与核心能力
 
 - **私有 ChatGPT Sites 插件（[site-plugin/README.md](site-plugin/README.md)）**：
   - 基于 ChatGPT Sites 原生 D1 SQLite（最高 10 GB）托管 **10 个全北京时间（`Asia/Shanghai`, UTC+8）MCP 工具**，彻底摆脱 ChatGPT Health 的 `UTC-8` 切日与凌晨 04:00 睡眠截断；
-  - 采用与 **杠迹（来硬的）** 一致的私有 Sites 双层鉴权（`OAI-Sites-Authorization` 网关令牌 + `/manage/sync` 生成的 SHA-256 `Authorization` 上传密钥）；
-  - 原生兼容 `PUT /hub/v1/health`（小米健康 gzip 增量合并上传）、`PUT /gangji/v1/backup`（杠迹 `v1/v2` 备份直传）与 `GET /hub/v1/health/export`（供健身软件回读清洗后心率/睡眠/步数）；
-  - 自动按时间轴融合杠迹力量训练与小米手表逐分钟心率，支持动作/每组峰值心率与休息 60 秒后心率回落分析（`get_exercise_heart_rate`）。
+  - 采用与 **「来硬的」** 一致的私有 Sites 双层鉴权（`OAI-Sites-Authorization` 网关令牌 + `/manage/sync` 生成的 SHA-256 `Authorization` 上传密钥）；
+  - 原生兼容 `PUT /hub/v1/health`（小米健康 gzip 增量合并上传）、`PUT /laiyingde/v1/backup`（「来硬的」 `v1/v2` 备份直传）与 `GET /hub/v1/health/export`（供健身软件回读清洗后心率/睡眠/步数）；
+  - 同一手机上的「来硬的」可在「我的 → 显示训练心率」主动开启本机读取。总览展示训练全程，动作图标出每组完成时刻，缺失时段断线。详见[本机直连与站点协议](docs/laiyingde-integration-spec.md)。
+  - 自动按时间轴融合「来硬的」力量训练与小米手表心率。训练记录包含单组完成时间、对应时段有实测心率时，可分析单组峰值和休息 60 秒后的心率回落（`get_exercise_heart_rate`）。
 - **Android 端重构与防掉登录修复**：
   - 移植上游 PR #69 核心保活修复：收到小米旋转后的新 `passToken` 立刻在 `NonCancellable` 中原子落盘，并修复 `DiagnosticInspector` 并发多次刷新问题；
   - 新增本地 SQLite 主库（`mi_health_hub.db`）与「ChatGPT Sites 私有健康中枢」配置页（Android Keystore AES-256-GCM 加密存储双凭证、测试连接、每次小米同步后自动上传、导出融合 JSON）。
@@ -27,7 +35,7 @@
 | **Android 正式版（推荐长期使用）** | [BetterMiFitnessSync.apk](https://github.com/fengx1e/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync.apk) | `com.bettermifitness.sync` | 与原版同包名同签名，可直接覆盖升级，保留现有小米登录态与后台同步设置 |
 | **Android 调试版（按需本地构建）** | 本地运行 `./gradlew :androidApp:assembleDebug` | `com.bettermifitness.sync.debug` | 与正式版并行安装，默认开启只读 Dry Run 模式，便于离线抓包与排查 |
 
-> 需要手机已安装或系统内置 [Health Connect](https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata)。首次安装覆盖升级后，请进入应用补全 Health Connect **读取权限**并执行一次手动同步（默认同步最近 7 天，自动清理原版遗留的旧小时步数与重叠睡眠记录）。详细迁移步骤见 [docs/MIGRATION_GUIDE.md](docs/MIGRATION_GUIDE.md)。
+> 如需向系统健康库写入数据，手机需要安装或内置 [Health Connect](https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata)。本机训练心率读取、离线导入和检查更新均不需要 Health Connect。使用系统同步时，请进入应用补全 Health Connect **读取权限**并执行一次手动同步（默认同步最近 7 天，自动清理原版遗留的旧小时步数与重叠睡眠记录）。详细迁移步骤见 [docs/MIGRATION_GUIDE.md](docs/MIGRATION_GUIDE.md)。
 
 ---
 

@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.sync
 
+import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncRunResult
 import com.bettermifitness.sync.data.repository.SyncState
@@ -42,7 +43,8 @@ class SyncOutcomeTest {
         )
         assertTrue(result.isPartialSuccess)
         assertTrue(result.hadRetryableFailure)
-        assertTrue(result.summary().contains("Partial"))
+        assertTrue(result.summary().startsWith(L10n.text(L10n.outcomePartialLabel)))
+        assertTrue(result.summary().contains("timeout"))
     }
 
     @Test

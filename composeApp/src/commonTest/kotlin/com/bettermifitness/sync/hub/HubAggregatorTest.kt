@@ -6,6 +6,7 @@ import com.bettermifitness.sync.data.api.SleepStage
 import com.bettermifitness.sync.data.api.StepsRecord
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -54,6 +55,39 @@ class HubAggregatorTest {
             } else {
                 GangjiPullResult(true, 200, hasData = false)
             }
+    }
+
+    @Test
+    fun invalidBackupGivesAnActionableMessageWithTheCurrentName() = runTest {
+        val agg = HubAggregator(InMemoryHubStore(), NoOpSiteSync())
+        val error = assertFailsWith<IllegalArgumentException> { agg.importGangjiBackupJson("""{"format":"unknown"}""") }
+        assertTrue(error.message.orEmpty().contains("「来硬的」"))
+        assertTrue(error.message.orEmpty().contains("JSON"))
+    }
+
+    @Test
+    fun tenMinuteSamplesDoNotFillMissingSetOrRecoveryWindows() = runTest {
+        val store = InMemoryHubStore()
+        val t = 1765107600L
+        store.upsertDays(listOf(HubDayRecord("2025-12-07", heartRate = HubHeartRateRecord(
+            samples = listOf(listOf(t, 90L), listOf(t + 600, 130L), listOf(t + 1200, 100L)),
+        ))))
+        store.upsertWorkouts(listOf(HubFitnessWorkout(
+            id = "sparse", name = "力量", date = "2025-12-07", startedAtSec = t, endedAtSec = t + 1200,
+            exercises = listOf(HubExercise(name = "卧推", sets = listOf(
+                HubExerciseSet(setId = 1, setNumber = 1, weightKg = 70.0),
+                HubExerciseSet(setId = 2, setNumber = 2, weightKg = 70.0, completedAtMs = (t + 300) * 1000),
+                HubExerciseSet(setId = 3, setNumber = 3, weightKg = 70.0, completedAtMs = (t + 600) * 1000),
+            ))),
+        )))
+        val preview = HubAggregator(store, NoOpSiteSync()).buildLocalWorkoutHrPreviews().single()
+        val timeline = assertNotNull(preview.timeline)
+        assertEquals(600.0, timeline.intervalSec)
+        assertEquals(2, timeline.gaps.size)
+        assertEquals(listOf(null, 130.0), timeline.markers.map { it.second })
+        assertTrue(1 !in preview.setHeartRates)
+        assertEquals(HubSetHeartRate(null, null, null, null), preview.setHeartRates[2])
+        assertEquals(HubSetHeartRate(130.0, 130, null, null), preview.setHeartRates[3])
     }
 
     @Test
@@ -235,7 +269,7 @@ class HubAggregatorTest {
         assertEquals(165, previews[0].maxHr)
         assertEquals("推举发力很顺", previews[0].sessionNote)
 
-        // Verify serialized upload payload wire contract matches Gangji HealthHub.java
+        // Verify serialized upload payload wire contract matches LaiYingDe HealthHub.java
         val uploadRes = agg.uploadToSiteNow(merge = true)
         assertTrue(uploadRes.success)
         val payload = sync.lastPayload

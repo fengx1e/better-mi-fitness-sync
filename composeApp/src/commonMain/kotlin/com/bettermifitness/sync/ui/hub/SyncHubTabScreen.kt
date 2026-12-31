@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -29,12 +28,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.bettermifitness.sync.hub.configured
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.ui.components.GlassActions
 import com.bettermifitness.sync.ui.components.GlassMetricBadge
+import com.bettermifitness.sync.ui.components.GlassPair
 import com.bettermifitness.sync.ui.components.GlassSectionTitle
 import com.bettermifitness.sync.ui.components.HealthPalette
+import com.bettermifitness.sync.ui.components.HubHeading
 import com.bettermifitness.sync.ui.components.LiquidGlassCard
 import com.bettermifitness.sync.ui.components.LiquidGlassPill
+import com.bettermifitness.sync.ui.components.metricInk
 import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
@@ -45,6 +49,7 @@ import com.bettermifitness.sync.ui.icons.AppIcons
 @Composable
 fun SyncHubTabScreen(
     homeViewModel: HomeViewModel,
+    onReLogin: (() -> Unit)?,
     siteHubViewModel: SiteHubViewModel,
     bottomPadding: PaddingValues = PaddingValues(bottom = 104.dp),
     onOpenAdvancedSync: () -> Unit,
@@ -70,20 +75,7 @@ fun SyncHubTabScreen(
             .padding(bottomPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column {
-            Text(
-                text = "同步中心",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = "小米健康云端 · Health Connect · 私有 ChatGPT Sites",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
+        HubHeading("同步中心")
         // 1. Primary Sync Card
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -92,47 +84,29 @@ fun SyncHubTabScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        GlassMetricBadge(icon = AppIcons.Sync, color = HealthPalette.StepsCoral, size = 40.dp)
-                        Column {
-                            Text("小米健康云端同步", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                "${homeState.enabledMetricsCount} 项指标 · 最近 ${homeState.rangeDays} 天 · " +
-                                    if (homeState.autoSync) "自动同步已开启" else "手动模式",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (homeState.dryRunMode) {
-                        LiquidGlassPill(selected = true, accentColor = HealthPalette.CaloriesAmber) {
-                            Text(
-                                "Dry Run",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = HealthPalette.CaloriesAmber,
-                            )
-                        }
+                    GlassMetricBadge(icon = AppIcons.Sync, color = HealthPalette.StepsCoral)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("小米运动健康", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${homeState.enabledMetricsCount} 项指标 · 近 ${homeState.rangeDays} 天 · " +
+                                if (homeState.autoSync) "自动" else "手动",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
 
                 Button(
-                    onClick = {
+                    onClick = onReLogin ?: {
                         homeViewModel.startSyncIfIdle()
                         onOpenAdvancedSync()
                     },
-                    enabled = !homeState.isSyncing && homeState.enabledMetricsCount > 0,
+                    enabled = !homeState.isSyncing && (onReLogin != null || homeState.enabledMetricsCount > 0),
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = HealthPalette.StepsCoral),
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 ) {
                     if (homeState.isSyncing) {
                         CircularProgressIndicator(
@@ -143,34 +117,34 @@ fun SyncHubTabScreen(
                         Spacer(Modifier.size(8.dp))
                         Text("正在同步...", fontWeight = FontWeight.SemiBold)
                     } else {
-                        Text("立即同步全部数据", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (onReLogin != null) "重新登录小米账号" else "立即同步",
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                GlassActions {
                     OutlinedButton(
                         onClick = onOpenAdvancedSync,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
-                        Text("指定日期 / 范围同步")
+                        Text("按日期同步")
                     }
                     OutlinedButton(
                         onClick = onOpenHealthCompare,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
-                        Text("多阶段数据对照")
+                        Text("数据对照")
                     }
                 }
             }
         }
 
         // 2. ChatGPT Sites Hub Card
-        GlassSectionTitle(title = "双向数据中枢", subtitle = "私有 ChatGPT Sites")
+        GlassSectionTitle(title = "训练与备份")
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
             accentColor = HealthPalette.HubEmerald,
@@ -184,17 +158,23 @@ fun SyncHubTabScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald)
                         Column {
-                            Text("私有 ChatGPT Sites 中枢", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("导入与站点", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                if (hubState.configStatus.enabled && hubState.configStatus.hasUploadKey) {
-                                    "已连接 · ${hubState.localStats.healthDaysCount} 天健康 · ${hubState.localStats.fitnessWorkoutsCount} 次训练"
-                                } else {
-                                    "未连接 · 本地已缓存 ${hubState.localStats.healthDaysCount} 天"
+                                "${hubState.localStats.healthDaysCount} 天记录 · ${hubState.localStats.fitnessWorkoutsCount} 次训练",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                when {
+                                    hubState.configStatus.configured -> "ChatGPT Sites 已配置"
+                                    hubState.configStatus.enabled -> "ChatGPT Sites 配置不完整"
+                                    else -> "ChatGPT Sites 未启用"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -213,19 +193,19 @@ fun SyncHubTabScreen(
                     Text(
                         text = hubState.statusBanner!!,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (hubState.statusIsError) MaterialTheme.colorScheme.error else HealthPalette.HubEmerald,
+                        color = if (hubState.statusIsError) MaterialTheme.colorScheme.error else HealthPalette.HubEmerald.metricInk(),
                     )
                 }
 
-                if (hubState.configStatus.enabled && hubState.configStatus.hasUploadKey) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                if (hubState.configStatus.configured) {
+                    GlassActions {
                         OutlinedButton(
                             onClick = siteHubViewModel::uploadNow,
                             enabled = hubState.busyAction == null,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text(if (hubState.busyAction != null) "同步中..." else "上传小米数据")
+                            Text(if (hubState.busyAction != null) "同步中..." else "上传健康")
                         }
                         OutlinedButton(
                             onClick = siteHubViewModel::pullGangjiNow,
@@ -233,7 +213,7 @@ fun SyncHubTabScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("拉取来硬的数据")
+                            Text("拉取训练")
                         }
                     }
                 }
@@ -249,19 +229,24 @@ fun SyncHubTabScreen(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatusInfoRow(
                     title = healthName,
-                    value = if (homeState.healthReady) "权限就绪" else "需要授权",
-                    highlight = !homeState.healthReady,
-                    onClick = if (homeState.healthNeedsAction) homeViewModel::openHealthService else null,
+                    value = when {
+                        homeState.dryRunMode -> "未开启写入"
+                        homeState.healthReady -> "权限就绪"
+                        else -> "需要授权"
+                    },
+                    highlight = !homeState.dryRunMode && !homeState.healthReady,
+                    onClick = if (!homeState.dryRunMode && homeState.healthNeedsAction) homeViewModel::openHealthService else null,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 StatusInfoRow(
                     title = "最近一次同步",
-                    value = "${homeState.lastSyncStatusTitle} · ${homeState.lastSyncLabel}",
+                    value = if (homeState.hasSynced) "${homeState.lastSyncStatusTitle} · ${homeState.lastSyncLabel}"
+                        else homeState.lastSyncStatusTitle,
                     highlight = homeState.lastSyncIsError,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 StatusInfoRow(
-                    title = "后台自动同步",
+                    title = "上次后台同步",
                     value = homeState.lastBackgroundLabel,
                     highlight = homeState.lastBackgroundIsError,
                 )
@@ -277,11 +262,7 @@ private fun StatusInfoRow(
     highlight: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    GlassPair {
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium,

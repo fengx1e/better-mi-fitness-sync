@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -39,10 +40,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.diagnostic.DiagnosticPlatform
+import com.bettermifitness.sync.hub.configured
+import com.bettermifitness.sync.hub.hasCredentials
+import com.bettermifitness.sync.ui.components.GlassActions
 import com.bettermifitness.sync.ui.components.GlassMetricBadge
+import com.bettermifitness.sync.ui.components.GlassPair
 import com.bettermifitness.sync.ui.components.HealthPalette
 import com.bettermifitness.sync.ui.components.LiquidGlassBackdrop
 import com.bettermifitness.sync.ui.components.LiquidGlassCard
+import com.bettermifitness.sync.ui.components.metricInk
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
 
@@ -53,6 +59,8 @@ fun SiteHubScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val idle = state.busyAction == null && !state.loading
+    val canTransfer = idle && state.configStatus.configured && !state.hasEdits
     val pickLocalBackup = rememberLocalJsonFilePicker(onResult = viewModel::importLocalGangjiBackup)
 
     LaunchedEffect(Unit) {
@@ -105,7 +113,7 @@ fun SiteHubScreen(
                     LiquidGlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 18.dp,
-                        accentColor = if (state.statusIsError) MaterialTheme.colorScheme.error else HealthPalette.HubEmerald,
+                        accentColor = if (state.statusIsError) MaterialTheme.colorScheme.error else HealthPalette.HubEmerald.metricInk(),
                         contentPadding = 14.dp,
                     ) {
                         Text(
@@ -133,29 +141,36 @@ fun SiteHubScreen(
                         ) {
                             GlassMetricBadge(icon = AppIcons.MonitorHeart, color = HealthPalette.Spo2Cyan)
                             Text(
-                                "本地数据主库",
+                                "本地数据",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                         val s = state.localStats
-                        Text(
-                            "已缓存小米健康天数：${s.healthDaysCount} 天" +
-                                (if (s.earliestDate != null && s.latestDate != null) "（${s.earliestDate} ~ ${s.latestDate}）" else ""),
-                            style = MaterialTheme.typography.bodyMedium,
+                        val entries = listOf(
+                            "小米健康" to "${s.healthDaysCount} 天",
+                            "心率采样" to "${s.totalHrSamples} 条",
+                            "来硬的" to "${s.fitnessWorkoutsCount} 次训练",
+                            "体成分" to "${s.bodyMeasurementsCount} 条",
+                            "训练计划" to "${s.plansCount} 个",
                         )
-                        Text("本地逐分钟心率样本：${s.totalHrSamples} 条", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "已汇总「来硬的」数据：${s.fitnessWorkoutsCount} 次训练 · ${s.bodyMeasurementsCount} 条体成分 · ${s.plansCount} 个计划" +
-                                (s.activeGymName?.let { " · 场地 $it" } ?: ""),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                        entries.forEach { (label, value) ->
+                            GlassPair {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (s.earliestDate != null && s.latestDate != null) {
+                            Text("${s.earliestDate} – ${s.latestDate}", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        s.activeGymName?.let { Text("场地 · $it", style = MaterialTheme.typography.bodySmall) }
                         val cfg = state.configStatus
                         if (cfg.lastUploadAtMs > 0L) {
                             Text(
                                 "最近上传至 ChatGPT Site：${DiagnosticPlatform.formatEpochLocal(cfg.lastUploadAtMs / 1000L)}（${cfg.lastUploadDays} 天）",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = HealthPalette.HubEmerald,
+                                color = HealthPalette.HubEmerald.metricInk(),
                                 fontWeight = FontWeight.Medium,
                             )
                         }
@@ -170,12 +185,13 @@ fun SiteHubScreen(
                             onClick = pickLocalBackup,
                             enabled = state.busyAction == null,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 48.dp),
                         ) {
-                            Text("从本地导入来硬的备份文件")
+                            Text("导入「来硬的」备份")
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassActions {
                             OutlinedButton(
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 onClick = viewModel::exportHubJson,
                                 enabled = state.busyAction == null,
                                 shape = RoundedCornerShape(14.dp),
@@ -184,6 +200,7 @@ fun SiteHubScreen(
                             }
                             if (state.lastExportPath != null) {
                                 OutlinedButton(
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     onClick = viewModel::shareExport,
                                     shape = RoundedCornerShape(14.dp),
                                 ) {
@@ -207,13 +224,13 @@ fun SiteHubScreen(
                         ) {
                             GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald)
                             Text(
-                                "私有 ChatGPT Sites 同步配置",
+                                "私有 ChatGPT Sites",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                         Text(
-                            "与杠迹私有 Sites 采用相同双层鉴权（OAI-Sites-Authorization 网关令牌 + /manage/sync 上传密钥），凭据由 Android Keystore 加密存储。",
+                            "与「来硬的」共用站点和密钥。上传密钥可在 /manage/sync 获取。更改保存后生效。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -233,9 +250,9 @@ fun SiteHubScreen(
                             label = {
                                 Text(
                                     if (state.configStatus.hasGatewayToken) {
-                                        "Sites 网关令牌（已保存，留空保持不变）"
+                                        "网关令牌（已保存）"
                                     } else {
-                                        "Sites 网关令牌（OAI-Sites-Authorization）"
+                                        "Sites 网关令牌"
                                     },
                                 )
                             },
@@ -250,9 +267,9 @@ fun SiteHubScreen(
                             label = {
                                 Text(
                                     if (state.configStatus.hasUploadKey) {
-                                        "站点上传密钥（已保存，留空保持不变）"
+                                        "上传密钥（已保存）"
                                     } else {
-                                        "站点上传密钥（/manage/sync 生成）"
+                                        "站点上传密钥"
                                     },
                                 )
                             },
@@ -267,33 +284,46 @@ fun SiteHubScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("启用 ChatGPT Sites 同步", style = MaterialTheme.typography.bodyLarge)
-                            Switch(checked = state.enabledInput, onCheckedChange = viewModel::onEnabledChanged)
+                            Text("启用站点同步", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Switch(checked = state.enabledInput, enabled = idle, onCheckedChange = viewModel::onEnabledChanged)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("每次小米同步后自动上传", style = MaterialTheme.typography.bodyLarge)
-                            Switch(checked = state.autoUploadInput, onCheckedChange = viewModel::onAutoUploadChanged)
+                            Text(
+                                "小米同步后自动上传",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (state.enabledInput) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            )
+                            Switch(
+                                checked = state.enabledInput && state.autoUploadInput,
+                                enabled = idle && state.enabledInput,
+                                onCheckedChange = viewModel::onAutoUploadChanged,
+                            )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (state.hasEdits) {
+                            Text("配置尚未保存", style = MaterialTheme.typography.bodySmall)
+                        }
+                        GlassActions {
                             Button(
                                 onClick = viewModel::saveConfig,
-                                enabled = state.busyAction == null,
+                                enabled = idle && state.hasEdits,
                                 shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = HealthPalette.HubEmerald),
-                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = HealthPalette.HubEmerald.metricInk()),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
                                 Text("保存配置")
                             }
                             OutlinedButton(
                                 onClick = viewModel::testConnection,
-                                enabled = state.busyAction == null,
+                                enabled = idle && state.configStatus.hasCredentials && !state.hasEdits,
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
                                 Text("测试连接")
                             }
@@ -301,21 +331,20 @@ fun SiteHubScreen(
 
                         Button(
                             onClick = viewModel::uploadNow,
-                            enabled = state.busyAction == null,
+                            enabled = canTransfer,
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = HealthPalette.StepsCoral),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
-                            Text("立即上传健康快照至 ChatGPT Site", fontWeight = FontWeight.SemiBold)
+                            Text("上传小米健康数据", fontWeight = FontWeight.SemiBold)
                         }
 
                         OutlinedButton(
                             onClick = viewModel::pullGangjiNow,
-                            enabled = state.busyAction == null,
+                            enabled = canTransfer,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
-                            Text("从私有 Site 拉取「来硬的」训练/体成分/排程")
+                            Text("拉取「来硬的」数据")
                         }
 
                         if (state.configStatus.hasGatewayToken || state.configStatus.hasUploadKey || state.configStatus.siteUrl.isNotBlank()) {
@@ -339,25 +368,24 @@ fun SiteHubScreen(
                         contentPadding = 18.dp,
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("本地训练 × 心率融合预览", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("训练心率预览", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             state.workoutPreviews.forEachIndexed { idx, item ->
                                 if (idx > 0) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        "${item.date} · ${item.name} (${item.durationMinutes}m)",
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    Text(item.name, fontWeight = FontWeight.SemiBold)
+                                    Text("${item.date} · ${item.durationMinutes} 分钟",
+                                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val hrText = if (item.avgHr != null) {
-                                        "匹配心率 ${item.matchedHrSamples} 点 · 均值 ${item.avgHr} / 峰值 ${item.maxHr} bpm"
+                                        "均值 ${item.avgHr} · 峰值 ${item.maxHr ?: "—"} bpm"
                                     } else {
-                                        "未匹配到手表心率点"
+                                        "暂无匹配心率"
                                     }
-                                    val sleepText = item.sameDaySleepMinutes?.let { "当日睡眠 ${it}m" } ?: ""
-                                    val rhrText = item.sameDayRhr?.let { "RHR ${it}bpm" } ?: ""
+                                    val sleepText = item.sameDaySleepMinutes?.let { "睡眠 ${it / 60} 小时 ${it % 60} 分" }
+                                    val rhrText = item.sameDayRhr?.let { "静息心率 $it bpm" }
                                     Text(
-                                        listOf(hrText, sleepText, rhrText).filter { it.isNotBlank() }.joinToString(" · "),
+                                        listOfNotNull("心率采样 ${item.matchedHrSamples} 点", hrText, sleepText, rhrText).joinToString("\n"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

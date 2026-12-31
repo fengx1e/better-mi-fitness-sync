@@ -59,7 +59,7 @@ async function gzipJson(obj) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) share single upload key & D1', async () => {
+test('Super Unified Site: legacy LaiYingDe v2 (44 tools) + Mi Health Hub (9 tools) share single upload key & D1', async () => {
   const db = createMockD1([
     join(distUnified, 'drizzle', '0000_sync.sql'),
     join(distUnified, 'drizzle', '0001_changes.sql'),
@@ -70,7 +70,7 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   const env = { DB: db };
   const ownerHeaders = { 'oai-authenticated-user-id': 'owner-unified-1', 'Origin': 'https://hub.example.com' };
 
-  // 1. Rotate ONE upload key via Gangji /manage/sync
+  // 1. Rotate ONE upload key via LaiYingDe /manage/sync
   const form = new URLSearchParams({ action: 'rotate' });
   const keyResp = await worker.fetch(new Request('https://hub.example.com/manage/sync', {
     method: 'POST',
@@ -79,11 +79,12 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   }), env);
   assert.equal(keyResp.status, 200);
   const htmlText = await keyResp.text();
+  assert.ok(htmlText.includes('来硬的同步设置'));
   const keyMatch = htmlText.match(/value="([A-Za-z0-9_-]{32,128})"/);
   assert.ok(keyMatch, 'Upload key should be rendered in /manage/sync');
   const uploadKey = keyMatch[1];
 
-  // 2. Upload Gangji v2 backup (exerciseIds=2, planRevision=2, lyd_0060, kept[], measurements[], trainingSettings)
+  // 2. Upload LaiYingDe v2 backup (exerciseIds=2, planRevision=2, lyd_0060, kept[], measurements[], trainingSettings)
   const exportedAt = 1765111000000;
   const gangjiBackup = {
     format: 'gangji-backup',
@@ -235,7 +236,7 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   }), env);
   assert.equal(putHealth.status, 200);
 
-  // 4. Verify Android Health Hub App can pull the Gangji backup directly via /hub/v1/gangji/export
+  // 4. Verify Android Health Hub App can pull the LaiYingDe backup directly via /hub/v1/gangji/export
   const pullGangji = await worker.fetch(new Request('https://hub.example.com/hub/v1/gangji/export', {
     method: 'GET',
     headers: { Authorization: `Bearer ${uploadKey}` },
@@ -248,7 +249,7 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   assert.deepEqual(pulledJson.backup.personal.trainingSettings.schedule, gangjiBackup.personal.trainingSettings.schedule);
   assert.equal(pulledJson.backup.personal.measurements[0].bodyFat, 15.8);
 
-  // 5. Verify MCP tools/list exposes ALL 44 Gangji tools + 9 Mi Health Fusion tools = 53 unique tools
+  // 5. Verify MCP tools/list exposes ALL 44 LaiYingDe tools + 9 Mi Health Fusion tools = 53 unique tools
   const mcpCall = async (method, params) => {
     const resp = await worker.fetch(new Request('https://hub.example.com/mcp', {
       method: 'POST',
@@ -259,19 +260,22 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
     return resp.json();
   };
 
+  const init = await mcpCall('initialize', { protocolVersion: '2026-07-28' });
+  assert.match(init.result.serverInfo.title, /来硬的/);
   const listRes = await mcpCall('tools/list', {});
+  assert.match(listRes.result.tools.find(t => t.name === 'get_exercise_heart_rate').description, /「来硬的」/);
   const names = listRes.result.tools.map(t => t.name);
   const uniqueNames = new Set(names);
   assert.equal(names.length, uniqueNames.size, 'No duplicate MCP tool names allowed');
-  assert.equal(names.length, 53, `Expected 44 Gangji + 9 Health Hub = 53 tools, got ${names.length}`);
+  assert.equal(names.length, 53, `Expected 44 LaiYingDe + 9 Health Hub = 53 tools, got ${names.length}`);
 
-  // 6. Verify a legacy Gangji v2 tool works (get_overview)
+  // 6. Verify a legacy LaiYingDe v2 tool works (get_overview)
   const ovRes = await mcpCall('tools/call', { name: 'get_overview', arguments: {} });
   const ov = ovRes.result.structuredContent;
   assert.equal(ovRes.result.isError, undefined, `get_overview returned error: ${JSON.stringify(ov)}`);
   assert.equal(ov.workouts ?? ov.totalWorkouts ?? ov.totals?.workouts, 1, `unexpected get_overview shape: ${JSON.stringify(ov)}`);
 
-  // 7. Verify Mi Health × Gangji Fusion tool works (exact per-set marks[id].at peakHr + 60s recovery!)
+  // 7. Verify Mi Health × LaiYingDe Fusion tool works (exact per-set marks[id].at peakHr + 60s recovery!)
   const hrFusion = await mcpCall('tools/call', { name: 'get_exercise_heart_rate', arguments: { date: '2025-12-07' } });
   assert.equal(hrFusion.result.structuredContent.sessionHeartRate.maxBpm, 162);
   assert.equal(hrFusion.result.structuredContent.durationMinutes, 55); // 60m - 5m pausedMs!
@@ -293,7 +297,7 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
   assert.equal(bodyRes.result.structuredContent.latest.bodyFatPct.value, 15.8);
   assert.equal(bodyRes.result.structuredContent.latest.skeletalMuscleKg.value, 34.6);
 
-  // 8. Verify Gangji reverse read GET /hub/v1/health/export?from=...&to=...&include_hr=false
+  // 8. Verify LaiYingDe reverse read GET /hub/v1/health/export?from=...&to=...&include_hr=false
   const revResp = await worker.fetch(new Request('https://hub.example.com/hub/v1/health/export?from=2025-12-07&to=2025-12-07&include_hr=false', {
     method: 'GET',
     headers: { Authorization: `Bearer ${uploadKey}` },
@@ -308,4 +312,95 @@ test('Super Unified Site: legacy Gangji v2 (44 tools) + Mi Health Hub (9 tools) 
     headers: { Authorization: `Bearer ${uploadKey}` },
   }), env);
   assert.equal((await full.json()).days[0].heartRate.samples.length, 15);
+
+  const upload = async payload => {
+    const resp = await worker.fetch(new Request('https://hub.example.com/hub/v1/health', {
+      method:'PUT', headers:{Authorization:'Bearer ' + uploadKey,'Content-Type':'application/json',
+        'Content-Encoding':'gzip','X-Hub-Exported-At':String(payload.exportedAt)},body:await gzipJson(payload),
+    }), env);
+    assert.equal(resp.status, 200);
+  };
+  const readDay = async include => {
+    const resp = await worker.fetch(new Request(
+      'https://hub.example.com/hub/v1/health/export?from=2025-12-07&to=2025-12-07&include_hr=' + include,
+      {headers:{Authorization:'Bearer ' + uploadKey}}), env);
+    assert.equal(resp.status, 200);
+    return resp.json();
+  };
+  const timed = async id => (await mcpCall('tools/call', {
+    name:'get_exercise_heart_rate', arguments:{workout_id:id},
+  })).result.structuredContent;
+  const t = 1765107000, midnight = 1765036800;
+  const watch = (id, a, b, runs) => ({id, startEpochSec:a, endEpochSec:b, avgHr:201, maxHr:222,
+    heartRateRuns:runs.map(([startEpochSec,...bpm]) => ({startEpochSec,bpm}))});
+  const modern = structuredClone(miPayload);
+  ++modern.exportedAt;
+  modern.days[0].miWorkouts = [watch('midnight',midnight-60,midnight+120,[[midnight-1,87,90,95]])];
+  modern.days[1].sportHeartRateChecked = true;
+  modern.days[1].miWorkouts = [
+    watch('adjacent',t-20,t,[[t,209]]),
+    watch('short',t+45,t+240,[[t+10,212],[t+119,134,148,0,109],[t+180,98]]),
+    watch('late',t+603,t+900,[[t+600,178],[t+604,123,126]]),
+    watch('extended',t+3300,t+21800,[[t+3600,116,220]]),
+    watch('unrelated',t+3650,t+3750,[[t+3650,232]]),
+  ];
+  await upload(modern);
+  const light = await readDay(false);
+  assert.ok(!JSON.stringify(light).includes('"samples"') && !JSON.stringify(light).includes('"heartRateRuns"'));
+  assert.equal(light.workoutHeartRate, undefined);
+  const rich = await readDay(true);
+  assert.equal(rich.days[0].heartRate.samples.length, 15);
+  assert.equal(rich.days[0].miWorkouts[1].heartRateRuns, undefined);
+  assert.deepEqual(rich.workoutHeartRate[0].samples, [[midnight,90],[midnight+1,95]]);
+  const precise = await timed('sess-unified-1');
+  const byDay = await mcpCall('tools/call', {name:'get_exercise_heart_rate',arguments:{date:'2025-12-07'}});
+  assert.equal(byDay.result.structuredContent.workoutId, precise.workoutId);
+  assert.equal((await timed('unrelated')).sessionHeartRate.maxBpm,232);
+  assert.deepEqual(precise.matchedMiWorkoutIds, ['short','late','extended']);
+  assert.equal(precise.heartRateSource, 'sport_record');
+  assert.deepEqual(precise.sessionTimeline.map(x => x.bpm), [134,148,109,98,123,126,116]);
+  assert.equal(precise.sessionHeartRate.maxBpm,148);
+  assert.equal(precise.sessionCoverage.gapLimitSec,1);
+  assert.equal(precise.miReportedMaxHr,null);
+  assert.equal(precise.sessionCoverage.gaps[0].toSec, t+119);
+  const [hit, hole] = precise.exercises[0].sets;
+  assert.deepEqual([hit.completionHr,hit.peakHr,hit.postRest60sHr,hit.hrRecoveryDropBpm],[148,148,98,50]);
+  assert.deepEqual([hole.completedAtMs,hole.completionHr,hole.peakHr,hole.postRest60sHr],
+    [1765107600500,null,null,null]);
+  assert.equal((await timed('older')).sessionHeartRate, null);
+  assert.match((await timed('older')).precisionNote, /没有匹配/);
+  // A partial upload without the record must preserve the previous runs.
+  await upload({...miPayload,exportedAt:modern.exportedAt+1});
+  assert.equal((await timed('sess-unified-1')).sessionHeartRate.sampleCount,7);
+
+  // One hour at 1 Hz. Page only the optional series, never the calculations.
+  const dense = structuredClone(modern);
+  dense.merge = false;
+  dense.exportedAt += 2;
+  const longWatch = watch('dense',t-3600,t+7200,[]);
+  longWatch.heartRateRuns = [{startEpochSec:t-1,bpm:Array.from({length:3603},(_,i)=>i===121?178:112)}];
+  dense.days[1].miWorkouts = [longWatch];
+  await upload(dense);
+  const whole = await timed('sess-unified-1');
+  assert.equal(whole.sessionTimeline.length,3601);
+  assert.equal(whole.sessionHeartRate.maxBpm,178);
+  const getPage = async (timeline_offset,timeline_limit) => (await mcpCall('tools/call',{
+    name:'get_exercise_heart_rate',arguments:{workout_id:'sess-unified-1',timeline_offset,timeline_limit},
+  })).result;
+  const summary = (await getPage(0,0)).structuredContent;
+  assert.deepEqual(summary.exercises,whole.exercises);
+  assert.deepEqual(summary.sessionTimeline,[]);
+  assert.equal(summary.sessionTimelinePage.total,3601);
+  const joined = [];
+  for (let offset=0;offset!=null;) {
+    const part = (await getPage(offset,1000)).structuredContent;
+    assert.deepEqual(part.sessionHeartRate,whole.sessionHeartRate);
+    assert.deepEqual(part.sessionCoverage,whole.sessionCoverage);
+    assert.deepEqual(part.exercises,whole.exercises);
+    joined.push(...part.sessionTimeline);
+    offset = part.sessionTimelinePage.nextOffset;
+  }
+  assert.deepEqual(joined,whole.sessionTimeline);
+  assert.equal((await getPage(-1,10)).isError,true);
+  assert.equal((await getPage(0,1001)).isError,true);
 });

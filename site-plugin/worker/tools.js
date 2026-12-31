@@ -74,7 +74,7 @@ const mcpTools = [
   {
     name: 'get_workout_history',
     title: '查询训练历史（融合力量训练与手表心率）',
-    description: '按日期范围或最近 N 天返回融合后的训练历史（合并杠迹力量训练、本地训练记录与小米手表运动记录），附带总容量、组数及自动匹配的同期手表平均/峰值心率。',
+    description: '按日期范围或最近 N 天返回融合后的训练历史（合并「来硬的」力量训练、本地训练记录与小米手表运动记录），附带总容量、组数及自动匹配的同期手表平均/峰值心率。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -110,6 +110,7 @@ const mcpTools = [
       properties: {
         workout_id: { type: 'string', description: '训练 ID（与 date 二选一）' },
         date: dateProp,
+        ...exerciseTimelineOptions,
       },
       additionalProperties: false,
     },
@@ -147,7 +148,7 @@ const mcpTools = [
   {
     name: 'get_sync_status',
     title: '查询数据同步状态与覆盖范围',
-    description: '查看小米健康数据与杠迹训练备份的最新同步时间（北京时间）、覆盖起止日期、总天数、总训练数与心率采样覆盖情况。',
+    description: '查看小米健康数据与「来硬的」训练备份的最新同步时间（北京时间）、覆盖起止日期、总天数、总训练数与心率采样覆盖情况。',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -246,7 +247,8 @@ async function callHubTool(db, name, args = {}) {
   const daysList = (healthData?.days || []).slice().sort((a, b) => a.date.localeCompare(b.date));
   const availableDates = daysList.map(d => d.date);
   const hrIndex = buildHrIndex(healthData);
-  const unifiedWorkouts = buildUnifiedWorkouts(healthData, gangjiData, hrIndex);
+  const sportIndex = sportIndexFor(healthData);
+  const unifiedWorkouts = buildUnifiedWorkouts(healthData, gangjiData, hrIndex, sportIndex);
 
   if (name === 'get_sync_status') {
     const workoutDates = unifiedWorkouts.map(w => w.date).sort();
@@ -477,16 +479,9 @@ async function callHubTool(db, name, args = {}) {
     }
 
     case 'get_exercise_heart_rate': {
-      let target;
-      if (args.workout_id) {
-        target = unifiedWorkouts.find(w => w.id === args.workout_id || w.sessionId === args.workout_id);
-      } else if (args.date) {
-        target = unifiedWorkouts.find(w => w.date === args.date);
-      } else {
-        target = unifiedWorkouts[0];
-      }
+      const target = selectExerciseWorkout(unifiedWorkouts, args);
       if (!target) throw new ToolError('NOT_FOUND', '未找到对应的训练记录。');
-      return matchExerciseHeartRate(target, hrIndex);
+      return matchExerciseHeartRate(target, hrIndex, sportIndex, args);
     }
 
     case 'get_training_trends': {

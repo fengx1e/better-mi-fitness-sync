@@ -10,7 +10,7 @@ const serverInfo = {
   version: '1.0.0',
 };
 const instructions =
-  '这是用户的个人运动健康数据中心（融合小米运动健康生理数据与杠迹/力量训练明细）。' +
+  '这是用户的个人运动健康数据中心（融合小米运动健康生理数据与「来硬的」力量训练明细）。' +
   '所有日期和时间均严格使用中国标准时间 Asia/Shanghai (UTC+8)，单位为公制（kg、m、kcal、bpm）。' +
   '回答每日健康概况用 get_health_summary；查询睡眠分期用 get_sleep；查训练与手表心率对齐用 get_exercise_heart_rate；' +
   '查力量进步与睡眠/静息心率关联用 get_training_trends；查数据新旧用 get_sync_status。' +
@@ -143,7 +143,7 @@ export default {
     if (pathname === '/' && ['GET', 'HEAD'].includes(request.method)) {
       return html(
         '<main><h1>个人运动健康数据中心</h1>' +
-        '<p>私有 ChatGPT Sites MCP 服务：融合小米运动健康（步数/睡眠/心率/静息心率/血氧/热量）与杠迹力量训练明细，全部采用北京时间（UTC+8）。</p>' +
+        '<p>私有 ChatGPT Sites MCP 服务：融合小米运动健康（步数/睡眠/心率/静息心率/血氧/热量）与「来硬的」力量训练明细，全部采用北京时间（UTC+8）。</p>' +
         '<p><a href="' + adminPath + '">管理上传密钥与查看同步状态 →</a></p></main>',
         '个人运动健康数据中心',
         request.method === 'HEAD',

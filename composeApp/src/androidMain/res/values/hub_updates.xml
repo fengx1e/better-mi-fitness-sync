@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hub_update_title">App updates</string>
+    <string name="hub_update_check">Check for updates</string>
+    <string name="hub_update_current">Installed version %1$s</string>
+    <string name="hub_update_source">Checks GitHub for stable releases only. No health data is sent.</string>
+    <string name="hub_update_checking">Checking for updates…</string>
+    <string name="hub_update_latest">Up to date</string>
+    <string name="hub_update_available">Version %1$s available</string>
+    <string name="hub_update_size">Full download · %1$s MB</string>
+    <string name="hub_update_download">Download update</string>
+    <string name="hub_update_progress">Downloading · %1$d%%</string>
+    <string name="hub_update_verify">Verifying the download…</string>
+    <string name="hub_update_verified">Download verified</string>
+    <string name="hub_update_install">Install update</string>
+    <string name="hub_update_explain">If prompted, allow installs from this app. Android will ask you to confirm the update.</string>
+    <string name="hub_update_later">Later</string>
+    <string name="hub_update_ok">OK</string>
+    <string name="hub_update_cancel">Cancel download</string>
+    <string name="hub_update_close">Close</string>
+    <string name="hub_update_retry">Try again</string>
+    <string name="hub_update_network">Could not reach GitHub. Check your connection and try again.</string>
+    <string name="hub_update_rate">Too many requests. Try again later.</string>
+    <string name="hub_update_invalid">Could not verify the release information. Try again later.</string>
+    <string name="hub_update_bad_apk">Package verification failed. Installation stopped. Download again.</string>
+    <string name="hub_update_access">Permission was not granted. Tap Install update to open settings again.</string>
+    <string name="hub_update_installer">Could not open the system installer. Check the install settings.</string>
+    <string name="hub_update_download_error">Download incomplete. Check your connection and storage space.</string>
+</resources>

@@ -25,7 +25,7 @@ import org.json.JSONObject
  * Android Keystore (AES-256-GCM) credential storage and HTTPS gzip uploader for
  * the user's private ChatGPT Sites Personal Sports & Health Data Hub (`site-plugin`).
  *
- * Wire protocol matches Gangji's proven Private Sites dual-header authentication:
+ * Wire protocol matches LaiYingDe's proven Private Sites dual-header authentication:
  * - `OAI-Sites-Authorization: Bearer <Sign in with ChatGPT bypass token>`
  * - `Authorization: Bearer <Plugin upload key from /manage/sync>`
  */
@@ -244,7 +244,7 @@ class AndroidSiteSyncBridge(context: Context) : SiteSyncBridge {
                     success = true,
                     httpCode = code,
                     hasData = false,
-                    message = "云端站点暂未收到来硬的训练快照（请先在「来硬的」同步一次）",
+                    message = "云端站点暂未收到「来硬的」训练快照（请先在「来硬的」同步一次）",
                 )
             }
             GangjiPullResult(
@@ -252,10 +252,10 @@ class AndroidSiteSyncBridge(context: Context) : SiteSyncBridge {
                 httpCode = code,
                 hasData = true,
                 backupJson = backupObj.toString(),
-                message = "已从云端拉取最新来硬的训练快照",
+                message = "已从云端拉取「来硬的」最新训练快照",
             )
         } catch (e: Exception) {
-            GangjiPullResult(false, message = "拉取来硬的数据失败：${e.message ?: e::class.simpleName}")
+            GangjiPullResult(false, message = "拉取「来硬的」数据失败：${e.message ?: e::class.simpleName}")
         } finally {
             conn?.disconnect()
         }

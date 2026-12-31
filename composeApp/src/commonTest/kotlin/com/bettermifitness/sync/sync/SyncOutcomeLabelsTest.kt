@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.sync
 
+import com.bettermifitness.sync.i18n.L10n
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,10 +10,10 @@ class SyncOutcomeLabelsTest {
 
     @Test
     fun titles_forKnownStatuses() {
-        assertEquals("You're up to date", SyncOutcomeLabels.title(SyncOutcome.STATUS_SUCCESS))
-        assertEquals("Almost done", SyncOutcomeLabels.title(SyncOutcome.STATUS_PARTIAL_SUCCESS))
-        assertEquals("Please sign in", SyncOutcomeLabels.title(SyncOutcome.STATUS_NOT_LOGGED_IN))
-        assertEquals("Not synced yet", SyncOutcomeLabels.title(null))
+        assertEquals(L10n.text(L10n.outcomeUpToDate), SyncOutcomeLabels.title(SyncOutcome.STATUS_SUCCESS))
+        assertEquals(L10n.text(L10n.outcomeAlmostDone), SyncOutcomeLabels.title(SyncOutcome.STATUS_PARTIAL_SUCCESS))
+        assertEquals(L10n.text(L10n.outcomePleaseSignIn), SyncOutcomeLabels.title(SyncOutcome.STATUS_NOT_LOGGED_IN))
+        assertEquals(L10n.text(L10n.outcomeNotSynced), SyncOutcomeLabels.title(null))
     }
 
     @Test
@@ -21,12 +22,12 @@ class SyncOutcomeLabelsTest {
             "3 ok, 1 failed",
             SyncOutcomeLabels.detail(SyncOutcome.STATUS_PARTIAL_SUCCESS, "3 ok, 1 failed"),
         )
-        assertTrue(
-            SyncOutcomeLabels.detail(SyncOutcome.STATUS_FAILED, null)
-                .contains("try again", ignoreCase = true),
+        assertEquals(
+            L10n.text(L10n.outcomeFailedDetail),
+            SyncOutcomeLabels.detail(SyncOutcome.STATUS_FAILED, null),
         )
         assertEquals(
-            "Mi Fitness synced to Health",
+            L10n.text(L10n.outcomeSuccessDetail),
             SyncOutcomeLabels.detail(SyncOutcome.STATUS_SUCCESS, null),
         )
     }

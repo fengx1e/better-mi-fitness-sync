@@ -48,10 +48,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.platform.appVersionLabel
-import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.SyncMetric
 import com.bettermifitness.sync.ui.components.GlassMetricBadge
+import com.bettermifitness.sync.ui.components.GlassPair
 import com.bettermifitness.sync.ui.components.HealthPalette
+import com.bettermifitness.sync.ui.components.HubHeading
 import com.bettermifitness.sync.ui.components.LiquidGlassBackdrop
 import com.bettermifitness.sync.ui.components.LiquidGlassCard
 import com.bettermifitness.sync.ui.components.LiquidGlassSegmentedTrack
@@ -59,6 +60,7 @@ import com.bettermifitness.sync.ui.components.StatusBanner
 import com.bettermifitness.sync.ui.components.StatusTone
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
+import com.bettermifitness.sync.update.UpdateEntry
 
 private const val CREDIT_URL = "https://github.com/ilyasaftr"
 
@@ -75,6 +77,7 @@ fun SettingsScreen(
     showBackButton: Boolean = true,
     bottomPadding: PaddingValues = PaddingValues(bottom = 16.dp),
     profileName: String? = null,
+    onReLogin: (() -> Unit)? = null,
     onOpenDebug: () -> Unit = {},
     onOpenHealthData: () -> Unit = {},
 ) {
@@ -92,28 +95,17 @@ fun SettingsScreen(
         Column(
             modifier = contentModifier
                 .fillMaxSize()
-                .padding(horizontal = BrandSpacing.ScreenHorizontal)
+                .padding(horizontal = 18.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(top = 12.dp)
                 .padding(bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (!showBackButton) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "我的",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "同步偏好 · 健康指标 · 账号与关于",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                AccountHeroGlassCard(profileName = profileName)
+                HubHeading("我的")
+                AccountHeroGlassCard(profileName, onReLogin)
             }
+            UpdateEntry(compact = false)
 
             if (state.healthNeedsAction) {
                 StatusBanner(
@@ -209,13 +201,14 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun AccountHeroGlassCard(profileName: String?) {
+private fun AccountHeroGlassCard(profileName: String?, onReLogin: (() -> Unit)?) {
     val displayName = profileName?.trim()?.takeIf { it.isNotEmpty() } ?: L10n.string(L10n.homeAccount)
     val initial = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
-        accentColor = HealthPalette.Spo2Cyan,
+        accentColor = if (onReLogin == null) HealthPalette.Spo2Cyan else HealthPalette.CaloriesAmber,
         contentPadding = 16.dp,
+        onClick = onReLogin,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -250,7 +243,7 @@ private fun AccountHeroGlassCard(profileName: String?) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "小米运动健康云端 · 会话已连接",
+                    text = if (onReLogin != null) "小米账号需要重新登录 · 点此登录" else "小米运动健康 · 已登录",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -276,13 +269,7 @@ private fun StatusCard(state: SettingsUiState) {
 
 @Composable
 private fun StatusRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    GlassPair(Modifier.padding(horizontal = 16.dp, vertical = 13.dp)) {
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
@@ -443,13 +430,9 @@ private fun AboutCard(
             Modifier.padding(start = 16.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { uriHandler.openUri(CREDIT_URL) }
+        GlassPair(
+            Modifier.clickable { uriHandler.openUri(CREDIT_URL) }
                 .padding(horizontal = 16.dp, vertical = 13.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 L10n.string(L10n.settingsCredit),
@@ -467,8 +450,8 @@ private fun AboutCard(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         )
         AboutNavRow(
-            title = "开发者链路诊断",
-            subtitle = "原始云端数据 · 步数去重流水线 · 幂等测试与导出",
+            title = "同步诊断",
+            subtitle = "查看原始记录、去重过程和导出结果",
             accentColor = HealthPalette.SleepIndigo,
             icon = AppIcons.Tune,
             onClick = onOpenDebug,
@@ -478,8 +461,8 @@ private fun AboutCard(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         )
         AboutNavRow(
-            title = "多阶段原始数据对照",
-            subtitle = "小米云端读取 / 转换聚合 / Health Connect 回读",
+            title = "数据对照",
+            subtitle = "对比云端、汇总与系统健康数据",
             accentColor = HealthPalette.Spo2Cyan,
             icon = AppIcons.MonitorHeart,
             onClick = onOpenHealthData,
