@@ -4,35 +4,40 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,15 +48,19 @@ import com.bettermifitness.sync.hub.HubBodyMeasurement
 import com.bettermifitness.sync.hub.HubDayRecord
 import com.bettermifitness.sync.hub.HubTrainingPlan
 import com.bettermifitness.sync.hub.HubWorkoutHrPreview
+import com.bettermifitness.sync.hub.configured
 import com.bettermifitness.sync.ui.components.ActivityRingsCanvas
 import com.bettermifitness.sync.ui.components.GlassMetricBadge
+import com.bettermifitness.sync.ui.components.GlassPair
 import com.bettermifitness.sync.ui.components.GlassSectionTitle
 import com.bettermifitness.sync.ui.components.HealthPalette
 import com.bettermifitness.sync.ui.components.HeartRateSparkline
+import com.bettermifitness.sync.ui.components.HubHeading
 import com.bettermifitness.sync.ui.components.LiquidGlassCard
 import com.bettermifitness.sync.ui.components.LiquidGlassPill
 import com.bettermifitness.sync.ui.components.ReadinessGaugeArc
 import com.bettermifitness.sync.ui.components.SleepStageProportionBar
+import com.bettermifitness.sync.ui.components.metricInk
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
 import kotlin.math.roundToInt
@@ -60,7 +69,7 @@ import kotlin.math.roundToInt
 fun HealthDashboardScreen(
     viewModel: HealthDashboardViewModel,
     onReLogin: (() -> Unit)?,
-    bottomPadding: PaddingValues = PaddingValues(bottom = 104.dp),
+    bottomPadding: PaddingValues = PaddingValues(bottom = 12.dp),
     onOpenSiteHub: () -> Unit,
     onOpenDetailedCompare: () -> Unit,
     onOpenDetail: (section: String, itemId: String?) -> Unit = { _, _ -> },
@@ -82,7 +91,6 @@ fun HealthDashboardScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         DashboardHeader(
-            selectedDate = state.selectedDate,
             isSyncing = state.isSyncing,
             onSyncNow = if (onReLogin == null) viewModel::syncNow else null,
         )
@@ -91,6 +99,8 @@ fun HealthDashboardScreen(
             selectedDate = state.selectedDate,
             onPrev = { viewModel.shiftDate(-1) },
             onNext = { viewModel.shiftDate(1) },
+            latest = state.availableDates.firstOrNull(),
+            onJump = viewModel::selectDate,
         )
 
         if (onReLogin != null) {
@@ -103,22 +113,21 @@ fun HealthDashboardScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("小米账号需要重新登录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "本地记录仍可查看。请登录原来的小米账号以保留同步设置。",
+                        "本地记录仍可查看。用原账号登录可保留同步设置。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(
                         onClick = onReLogin,
                         enabled = !state.isSyncing,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = HealthPalette.StepsCoral),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) { Text("重新登录小米账号") }
                 }
             }
         } else if (!state.bannerMessage.isNullOrBlank()) {
             LiquidGlassCard(
                 cornerRadius = 18.dp,
-                accentColor = if (state.bannerIsError) MaterialTheme.colorScheme.error else HealthPalette.HubEmerald,
+                accentColor = if (state.bannerIsError) MaterialTheme.colorScheme.error else HealthPalette.HubEmerald.metricInk(),
                 contentPadding = 12.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -139,7 +148,10 @@ fun HealthDashboardScreen(
                     onOpenSiteHub = onOpenSiteHub,
                 )
             }
-            if (onReLogin == null) {
+            if (onReLogin != null) {
+                Text("所选日期暂无小米健康记录", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium)
+            } else {
                 EmptyDayGlassCard(
                     selectedDate = state.selectedDate,
                     isSyncing = state.isSyncing,
@@ -148,6 +160,9 @@ fun HealthDashboardScreen(
                 )
             }
         } else {
+            if (state.readiness == null) {
+                state.scheduledPlan?.let { ScheduledPlanGlassCard(it, state.activeGymName, onOpenSiteHub) }
+            }
             state.readiness?.let { readiness ->
                 ReadinessHeroGlassCard(
                     readiness = readiness,
@@ -185,17 +200,17 @@ fun HealthDashboardScreen(
         }
 
         if (state.latestBodyMeasurement != null) {
-            GlassSectionTitle(title = "体成分与围度", subtitle = "来自「来硬的」")
             BodyCompositionGlassCard(
                 measurement = state.latestBodyMeasurement!!,
                 onClick = { onOpenDetail(HealthDetailSection.BODY, null) },
             )
         }
 
-        if (state.workoutPreviews.isNotEmpty()) {
-            GlassSectionTitle(title = "训练与心率融合", subtitle = "力量明细 × 手表心率")
+        val workouts = state.workoutPreviews.filter { it.date <= state.selectedDate }
+        if (workouts.isNotEmpty()) {
+            GlassSectionTitle(title = "最近训练", subtitle = "来自「来硬的」")
             WorkoutsFusionGlassCard(
-                previews = state.workoutPreviews,
+                previews = workouts,
                 onSelectWorkout = { id -> onOpenDetail(HealthDetailSection.WORKOUT, id) },
             )
         }
@@ -203,71 +218,33 @@ fun HealthDashboardScreen(
         // Calm single-line hub footer caption (no debug clutter on consumer overview)
         SiteQuickStatusStrip(
             daysCount = state.localStats.healthDaysCount,
-            siteEnabled = state.siteStatus.enabled && state.siteStatus.hasUploadKey,
+            siteEnabled = state.siteStatus.configured,
             onOpenSiteHub = onOpenSiteHub,
         )
     }
 }
 
 @Composable
-private fun DashboardHeader(
-    selectedDate: String,
-    isSyncing: Boolean,
-    onSyncNow: (() -> Unit)?,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column {
-            Text(
-                text = "健康概览",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = formatChineseDateSubtitle(selectedDate),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        if (onSyncNow == null) return@Row
-        LiquidGlassPill(
-            selected = isSyncing,
-            accentColor = HealthPalette.StepsCoral,
-            onClick = if (isSyncing) null else onSyncNow,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+private fun DashboardHeader(isSyncing: Boolean, onSyncNow: (() -> Unit)?) {
+    HubHeading("健康概览") {
+        if (onSyncNow != null) {
+            LiquidGlassPill(
+                selected = isSyncing,
+                accentColor = HealthPalette.StepsCoral,
+                onClick = if (isSyncing) null else onSyncNow,
             ) {
-                if (isSyncing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = HealthPalette.StepsCoral,
-                    )
-                    Text(
-                        text = "同步中",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = HealthPalette.StepsCoral,
-                    )
-                } else {
-                    AppIcon(
-                        icon = AppIcons.Sync,
-                        contentDescription = "同步",
-                        tint = HealthPalette.StepsCoral,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "同步",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                Row(
+                    modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        AppIcon(AppIcons.Sync, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp))
+                    }
+                    Text(if (isSyncing) "同步中" else "同步", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -279,46 +256,43 @@ private fun DateSelectorBar(
     selectedDate: String,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    latest: String?,
+    onJump: (String) -> Unit,
 ) {
-    LiquidGlassCard(
-        cornerRadius = 20.dp,
-        contentPadding = 6.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    val today = DiagnosticPlatform.currentLocalDate()
+    val isToday = selectedDate == today
+    val target = if (isToday) latest?.takeIf { it != today } else today
+    LiquidGlassCard(cornerRadius = 20.dp, contentPadding = 4.dp, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onPrev)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            IconButton(onClick = onPrev) {
+                AppIcon(AppIcons.ChevronRight, contentDescription = "前一天", modifier = Modifier.rotate(180f))
+            }
+            Column(
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    .clickable(enabled = target != null) { target?.let(onJump) }.padding(vertical = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    "‹ 前一天",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    selectedDate,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    when {
+                        !isToday -> "回到今天"
+                        target != null -> "查看最近记录"
+                        else -> "今天"
+                    },
+                    color = if (target != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
-            Text(
-                text = dateBadgeLabel(selectedDate),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onNext)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    "后一天 ›",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            IconButton(onClick = onNext) {
+                AppIcon(AppIcons.ChevronRight, contentDescription = "后一天")
             }
         }
     }
@@ -356,8 +330,7 @@ private fun EmptyDayGlassCard(
                 onClick = onSyncNow,
                 enabled = !isSyncing,
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = HealthPalette.StepsCoral),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text(if (isSyncing) "正在同步小米云端..." else "立即同步健康数据", fontWeight = FontWeight.SemiBold)
             }
@@ -383,11 +356,7 @@ private fun ActivityHeroGlassCard(
         contentPadding = 20.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            GlassPair {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -403,52 +372,69 @@ private fun ActivityHeroGlassCard(
                     }
                 }
                 val pct = ((steps / 8000f) * 100f).roundToInt().coerceAtLeast(0)
-                LiquidGlassPill(selected = true, accentColor = HealthPalette.StepsCoral) {
+                if (day.steps != null) LiquidGlassPill(selected = true, accentColor = HealthPalette.StepsCoral) {
                     Text(
                         text = "$pct%",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = HealthPalette.StepsCoral,
+                        color = HealthPalette.StepsCoral.metricInk(),
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                ActivityRingsCanvas(
-                    stepsProgress = steps / 8000f,
-                    caloriesProgress = (kcal / 500.0).toFloat(),
-                    distanceProgress = (distKm / 5.0).toFloat(),
-                    modifier = Modifier.size(116.dp),
-                )
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    RingLegendStat(
-                        dotColor = HealthPalette.StepsCoral,
-                        label = "步数",
-                        value = formatSteps(steps),
-                        unit = "步",
-                        highlight = true,
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stacked = maxWidth < 305.dp * LocalDensity.current.fontScale
+                val rings: @Composable () -> Unit = {
+                    ActivityRingsCanvas(
+                        stepsProgress = steps / 8000f,
+                        caloriesProgress = (kcal / 500.0).toFloat(),
+                        distanceProgress = (distKm / 5.0).toFloat(),
+                        modifier = Modifier.size(116.dp),
                     )
-                    RingLegendStat(
-                        dotColor = HealthPalette.CaloriesAmber,
-                        label = "活动热量",
-                        value = DiagnosticAnalyzer.formatDouble1(kcal),
-                        unit = "kcal",
-                    )
-                    RingLegendStat(
-                        dotColor = HealthPalette.DistanceMint,
-                        label = "步行距离",
-                        value = DiagnosticAnalyzer.formatDouble2(distKm),
-                        unit = "km",
-                    )
+                }
+                val legend: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        RingLegendStat(
+                            dotColor = HealthPalette.StepsCoral,
+                            label = "步数",
+                            value = day.steps?.let { formatSteps(it) } ?: "—",
+                            unit = "步",
+                            highlight = true,
+                        )
+                        RingLegendStat(
+                            dotColor = HealthPalette.CaloriesAmber,
+                            label = "活动热量",
+                            value = day.activeCaloriesKcal?.let { DiagnosticAnalyzer.formatDouble1(it) } ?: "—",
+                            unit = "kcal",
+                        )
+                        RingLegendStat(
+                            dotColor = HealthPalette.DistanceMint,
+                            label = "步行距离",
+                            value = day.distanceMeters?.let { DiagnosticAnalyzer.formatDouble2(it / 1000) } ?: "—",
+                            unit = "km",
+                        )
+                    }
+                }
+                if (stacked) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rings()
+                        legend()
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        rings()
+                        Box(Modifier.weight(1f)) { legend() }
+                    }
                 }
             }
         }
@@ -463,11 +449,7 @@ private fun RingLegendStat(
     unit: String,
     highlight: Boolean = false,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
+    GlassPair {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -503,11 +485,7 @@ private fun SleepGlassCard(
         contentPadding = 20.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            GlassPair {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -532,7 +510,7 @@ private fun SleepGlassCard(
                         text = formatDurationZh(sleep.totalMinutes),
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        color = HealthPalette.SleepIndigo,
+                        color = HealthPalette.SleepIndigo.metricInk(),
                     )
                 }
             }
@@ -545,10 +523,7 @@ private fun SleepGlassCard(
                     awakeMinutes = sleep.awakeMinutes,
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                GlassPair {
                     SleepStageStat("深睡", sleep.deepMinutes, HealthPalette.SleepDeep)
                     SleepStageStat("浅睡", sleep.lightMinutes, HealthPalette.SleepLight)
                     SleepStageStat("REM", sleep.remMinutes, HealthPalette.SleepRem)
@@ -589,7 +564,7 @@ private fun HeartRateHeroGlassCard(
     onClick: () -> Unit,
 ) {
     val hr = day.heartRate
-    val values = hr?.samples?.mapNotNull { it.getOrNull(1)?.toInt() }.orEmpty()
+    val timeline = remember(hr) { hr.dailyTimeline() }
 
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -598,20 +573,16 @@ private fun HeartRateHeroGlassCard(
         contentPadding = 18.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            GlassPair {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     GlassMetricBadge(icon = AppIcons.MonitorHeart, color = HealthPalette.HeartRose)
                     Column {
-                        Text("全天心率", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("全天平均心率", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            if (hr != null && hr.count > 0) "共 ${hr.count} 个采样点" else "暂无心率采样",
+                            if (hr != null && hr.count > 0) "${hr.count} 个采样点" else "暂无心率采样",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -623,7 +594,7 @@ private fun HeartRateHeroGlassCard(
                             text = "${hr.avg}",
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold,
-                            color = HealthPalette.HeartRose,
+                            color = HealthPalette.HeartRose.metricInk(),
                         )
                         Text(
                             "bpm",
@@ -635,21 +606,17 @@ private fun HeartRateHeroGlassCard(
                 }
             }
 
-            if (values.size >= 2) {
+            if (timeline != null) {
                 HeartRateSparkline(
-                    values = values,
+                    timeline = timeline,
                     modifier = Modifier.fillMaxWidth().height(68.dp),
                 )
             }
 
             if (hr != null && hr.min != null && hr.max != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                GlassPair {
                     Text("最低 ${hr.min} bpm", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("均值 ${hr.avg ?: "--"} bpm", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("峰值 ${hr.max} bpm", style = MaterialTheme.typography.labelMedium, color = HealthPalette.HeartRose)
+                    Text("峰值 ${hr.max} bpm", style = MaterialTheme.typography.labelMedium, color = HealthPalette.HeartRose.metricInk())
                 }
             }
         }
@@ -663,10 +630,13 @@ private fun VitalSignsGrid(
     onOpenVitals: () -> Unit,
     onOpenBody: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 330.dp * LocalDensity.current.fontScale) 1 else 2
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            maxItemsInEachRow = columns,
         ) {
             MiniVitalGlassCard(
                 modifier = Modifier.weight(1f),
@@ -675,7 +645,7 @@ private fun VitalSignsGrid(
                 title = "静息心率",
                 value = day.restingHeartRateBpm?.toString() ?: "--",
                 unit = "bpm",
-                footnote = avgRhr7d?.let { "7日均值 $it bpm" } ?: "晨起静息评估",
+                footnote = avgRhr7d?.let { "7日均值 $it bpm" } ?: "近 7 日记录不足",
                 onClick = onOpenVitals,
             )
             MiniVitalGlassCard(
@@ -685,15 +655,9 @@ private fun VitalSignsGrid(
                 title = "血氧饱和度",
                 value = day.spo2Avg?.let { DiagnosticAnalyzer.formatDouble1(it) } ?: "--",
                 unit = "%",
-                footnote = day.spo2Min?.let { "最低 $it% · ${day.spo2Samples ?: 0}次" } ?: "全天监测",
+                footnote = day.spo2Min?.let { "最低 $it%" + (day.spo2Samples?.takeIf { n -> n > 0 }?.let { n -> " · ${n}次" } ?: "") } ?: "全天监测",
                 onClick = onOpenVitals,
             )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             MiniVitalGlassCard(
                 modifier = Modifier.weight(1f),
                 icon = AppIcons.MonitorWeight,
@@ -701,17 +665,17 @@ private fun VitalSignsGrid(
                 title = "体重",
                 value = day.weightKg?.let { DiagnosticAnalyzer.formatDouble1(it) } ?: "--",
                 unit = "kg",
-                footnote = "公制记录",
+                footnote = "小米运动健康",
                 onClick = onOpenBody,
             )
             MiniVitalGlassCard(
                 modifier = Modifier.weight(1f),
                 icon = AppIcons.MonitorHeart,
                 color = HealthPalette.HubEmerald,
-                title = "夜间 HRV",
+                title = "心率变异性",
                 value = day.hrvAvgMs?.let { DiagnosticAnalyzer.formatDouble1(it) } ?: "--",
                 unit = "ms",
-                footnote = "自主神经恢复",
+                footnote = "HRV 均值",
                 onClick = onOpenVitals,
             )
         }
@@ -793,69 +757,45 @@ private fun ReadinessHeroGlassCard(
         onClick = onClick,
         contentPadding = 20.dp,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.weight(1f),
+                val largeText = LocalDensity.current.fontScale > 1.5f
+                ReadinessGaugeArc(
+                    score = readiness.score, accentColor = accent,
+                    modifier = Modifier.size(if (largeText) 110.dp else 86.dp),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("恢复参考", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(readiness.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
+                if (!largeText) AppIcon(AppIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            Text(
+                text = readiness.advice,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val compact = maxWidth < 300.dp * LocalDensity.current.fontScale
+                val colors = listOfNotNull(
+                    HealthPalette.SleepIndigo, HealthPalette.HeartRose,
+                    HealthPalette.Spo2Cyan.takeIf { readiness.recoveryScore != null },
+                    HealthPalette.HubEmerald.takeIf { readiness.activityScore != null },
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    maxItemsInEachRow = if (compact) 2 else 4,
                 ) {
-                    ReadinessGaugeArc(
-                        score = readiness.score,
-                        accentColor = accent,
-                        modifier = Modifier.size(92.dp),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "今日状态",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            LiquidGlassPill(selected = true, accentColor = accent) {
-                                Text(
-                                    text = readiness.label,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent,
-                                )
-                            }
-                        }
-                        Text(
-                            text = readiness.advice,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    readiness.factors.forEachIndexed { i, factor ->
+                        ReadinessMiniChip(factor.title, factor.score, colors[i], Modifier.weight(1f))
                     }
                 }
-                AppIcon(
-                    icon = AppIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ReadinessMiniChip("睡眠", readiness.sleepScore, HealthPalette.SleepIndigo, Modifier.weight(1f))
-                ReadinessMiniChip("静息心率", readiness.rhrScore, HealthPalette.HeartRose, Modifier.weight(1f))
-                ReadinessMiniChip("恢复", readiness.recoveryScore, HealthPalette.Spo2Cyan, Modifier.weight(1f))
             }
 
             if (scheduledPlan != null) {
@@ -873,7 +813,7 @@ private fun ReadinessHeroGlassCard(
                         GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald, size = 26.dp)
                         Text(
                             text = buildString {
-                                append("今日排程 · ${scheduledPlan.name}")
+                                append("当日排程 · ${scheduledPlan.name}")
                                 if (scheduledPlan.moveCount > 0) append(" · ${scheduledPlan.moveCount} 个动作")
                                 if (!gymName.isNullOrBlank()) append(" · $gymName")
                             },
@@ -889,7 +829,7 @@ private fun ReadinessHeroGlassCard(
                             text = "周期",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = HealthPalette.HubEmerald,
+                            color = HealthPalette.HubEmerald.metricInk(),
                         )
                     }
                 }
@@ -907,9 +847,10 @@ private fun ReadinessMiniChip(
 ) {
     Column(
         modifier = modifier
+            .widthIn(min = 64.dp * LocalDensity.current.fontScale)
             .clip(RoundedCornerShape(14.dp))
             .background(color.copy(alpha = 0.08f))
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -917,7 +858,7 @@ private fun ReadinessMiniChip(
             text = "$score 分",
             style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
-            color = color,
+            color = color.metricInk(),
         )
     }
 }
@@ -975,7 +916,7 @@ private fun ScheduledPlanGlassCard(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = HealthPalette.HubEmerald,
+                        color = HealthPalette.HubEmerald.metricInk(),
                     )
                 }
             }
@@ -995,17 +936,13 @@ private fun BodyCompositionGlassCard(
         contentPadding = 18.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            GlassPair {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassMetricBadge(icon = AppIcons.MonitorWeight, color = HealthPalette.WeightViolet)
                     Column {
                         Text("身体成分与围度", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            "最近记录 ${measurement.date}",
+                            "${measurement.date} · 来硬的",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1016,15 +953,12 @@ private fun BodyCompositionGlassCard(
                         text = "${DiagnosticAnalyzer.formatDouble1(w)} kg",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = HealthPalette.WeightViolet,
+                        color = HealthPalette.WeightViolet.metricInk(),
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            GlassPair {
                 BodyMetricPill("体脂率", measurement.bodyFatPct?.let { "${DiagnosticAnalyzer.formatDouble1(it)}%" } ?: "--", HealthPalette.CaloriesAmber)
                 BodyMetricPill("骨骼肌", measurement.skeletalMuscleKg?.let { "${DiagnosticAnalyzer.formatDouble1(it)}kg" } ?: "--", HealthPalette.HubEmerald)
                 BodyMetricPill("腰围", measurement.waistCm?.let { "${DiagnosticAnalyzer.formatDouble1(it)}cm" } ?: "--", HealthPalette.Spo2Cyan)
@@ -1052,7 +986,7 @@ private fun BodyCompositionGlassCard(
 private fun BodyMetricPill(label: String, value: String, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color.metricInk())
     }
 }
 
@@ -1078,54 +1012,44 @@ private fun WorkoutsFusionGlassCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald, size = 34.dp)
-                            Column {
-                                Text(
-                                    text = w.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val meta = buildString {
-                                    append("${w.date} · ${w.durationMinutes}分钟")
-                                    if (w.workingSets > 0) append(" · ${w.workingSets}组")
-                                    if (w.totalVolumeKg > 0) append(" · ${DiagnosticAnalyzer.formatDouble1(w.totalVolumeKg)}kg")
-                                }
-                                Text(
-                                    text = meta,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                        GlassMetricBadge(icon = AppIcons.FitnessCenter, color = HealthPalette.HubEmerald, size = 34.dp)
+                        Column {
+                            Text(
+                                text = w.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val meta = buildString {
+                                append("${w.date} · ${w.durationMinutes}分钟")
+                                if (w.workingSets > 0) append(" · ${w.workingSets}组")
+                                if (w.totalVolumeKg > 0) append(" · ${DiagnosticAnalyzer.formatDouble1(w.totalVolumeKg)}kg")
+                            }
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (w.avgHr != null) {
+                        GlassPair {
+                            Text(
+                                "均值 ${w.avgHr}\u00a0bpm", style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold, color = HealthPalette.HeartRose.metricInk(),
+                            )
+                            w.maxHr?.let {
+                                Text("峰值 $it\u00a0bpm", style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (w.avgHr != null) {
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "${w.avgHr} bpm",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = HealthPalette.HeartRose,
-                                )
-                                Text(
-                                    text = "峰值 ${w.maxHr ?: "--"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        } else {
-                            Text("暂无运动心率", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    } else {
+                        Text("暂无运动心率", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (w.exerciseSummaries.isNotEmpty()) {
                         Text(
@@ -1140,7 +1064,7 @@ private fun WorkoutsFusionGlassCard(
                         Text(
                             text = "备注：${w.sessionNote}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = HealthPalette.HubEmerald,
+                            color = HealthPalette.HubEmerald.metricInk(),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1170,13 +1094,13 @@ private fun SiteQuickStatusStrip(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (siteEnabled) "私有健康中枢已连接" else "连接私有健康中枢",
+                    text = if (siteEnabled) "私有站点已配置" else "导入备份与站点设置",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (siteEnabled) HealthPalette.HubEmerald else MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "本地主库已缓存 $daysCount 天 · 点击管理双向同步",
+                    text = "本地已有 $daysCount 天健康记录",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1207,17 +1131,9 @@ private fun formatSteps(steps: Int): String {
 private fun formatDurationZh(minutes: Int): String {
     val h = minutes / 60
     val m = minutes % 60
-    return if (h > 0) "${h}小时${m}分" else "${m}分钟"
-}
-
-private fun dateBadgeLabel(dateStr: String): String {
-    val today = DiagnosticPlatform.currentLocalDate()
-    val yesterday = DiagnosticPlatform.shiftLocalDate(today, -1)
-    return when (dateStr) {
-        today -> "$dateStr · 今天"
-        yesterday -> "$dateStr · 昨天"
-        else -> dateStr
+    return when {
+        h == 0 -> "${m}分钟"
+        m == 0 -> "${h}小时"
+        else -> "${h}小时${m}分"
     }
 }
-
-private fun formatChineseDateSubtitle(dateStr: String): String = dateStr

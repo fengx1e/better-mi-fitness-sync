@@ -29,6 +29,7 @@ data class HomeUiState(
     val profileError: String? = null,
     /** False until the first hot-snapshot emission — screens hold skeleton. */
     val prefsReady: Boolean = false,
+    val hasSynced: Boolean = false,
     val lastSyncLabel: String = L10n.text(L10n.homeNever),
     val lastSyncStatusTitle: String = L10n.text(L10n.outcomeNotSynced),
     val lastSyncDetail: String = L10n.text(L10n.outcomeIdleDetail),
@@ -116,6 +117,7 @@ class HomeViewModel(
                 profile = profile,
                 profileError = profileError,
                 prefsReady = prefsSnap.ready,
+                hasSynced = !prefsSnap.lastSync.isNullOrBlank(),
                 lastSyncLabel = RelativeTime.format(prefsSnap.lastSync),
                 lastSyncStatusTitle = SyncOutcomeLabels.title(prefsSnap.lastSyncStatus),
                 lastSyncDetail = SyncOutcomeLabels.detail(

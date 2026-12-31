@@ -92,25 +92,18 @@ class SettingsViewModel(
         syncPreferences.lastBackgroundSyncMessage,
     ) { t, s, m -> Triple(t, s, m) }
 
-    private val configBundle = combine(
-        prefsSnapshot,
-    ) { snaps ->
-        val snap = snaps[0]
-        Triple(snap.enabledMetrics, snap.syncRangeDays, snap.autoSync) to snap.ready
-    }
-
     val uiState: StateFlow<SettingsUiState> = combine(
-        configBundle,
+        prefsSnapshot,
         lastSyncBundle,
         lastBgBundle,
         localState,
         healthState,
     ) { config, lastSync, lastBg, local, health ->
         SettingsUiState(
-            enabledMetrics = config.first.first,
-            prefsReady = config.second,
-            rangeDays = config.first.second,
-            autoSync = config.first.third,
+            enabledMetrics = config.enabledMetrics,
+            prefsReady = config.ready,
+            rangeDays = config.syncRangeDays,
+            autoSync = config.autoSync,
             lastBackgroundSyncLabel = RelativeTime.format(lastBg.first),
             lastBackgroundStatusTitle = SyncOutcomeLabels.title(lastBg.second),
             lastBackgroundDetail = SyncOutcomeLabels.detail(lastBg.second, lastBg.third),
@@ -128,7 +121,7 @@ class SettingsViewModel(
             healthServiceName = health.serviceName,
             healthStatusTitle = health.statusTitle,
             healthStatusDetail = health.statusDetail,
-            healthNeedsAction = !health.isReady,
+            healthNeedsAction = config.ready && !config.dryRunMode && !health.isReady,
             loggedOut = local.loggedOut,
         )
     }.stateIn(

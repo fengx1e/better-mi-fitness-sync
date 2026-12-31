@@ -557,42 +557,6 @@ object MiFitnessParsers {
         }
     }
 
-    private fun JsonObject.doubleField(name: String): Double? {
-        val el = this[name] ?: return null
-        return try {
-            el.jsonPrimitive.doubleOrNull
-                ?: el.jsonPrimitive.content.toDoubleOrNull()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun JsonObject.intField(name: String): Int? {
-        val el = this[name] ?: return null
-        return try {
-            el.jsonPrimitive.intOrNull
-                ?: el.jsonPrimitive.doubleOrNull?.toInt()
-                ?: el.jsonPrimitive.content.toIntOrNull()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun JsonObject.longField(name: String): Long? {
-        val el = this[name] ?: return null
-        return try {
-            el.jsonPrimitive.longOrNull
-                ?: el.jsonPrimitive.doubleOrNull?.toLong()
-                ?: el.jsonPrimitive.content.toLongOrNull()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /** Mi `timezone` field: offset in units of 15 minutes (28 → UTC+7). */
-    private fun JsonObject.miTimezoneOrNull(): Int? =
-        this["timezone"]?.jsonPrimitive?.intOrNull
-
     /**
      * Mirrors `DayNightSleepReport.isValidSleep`: bed/wake anchors plus a
      * positive `duration` are required when no stage items are present.
@@ -773,3 +737,39 @@ object MiFitnessParsers {
         return stages
     }
 }
+
+private fun JsonObject.doubleField(name: String): Double? {
+    val el = this[name] ?: return null
+    return try {
+        el.jsonPrimitive.doubleOrNull
+            ?: el.jsonPrimitive.content.toDoubleOrNull()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun JsonObject.intField(name: String): Int? {
+    val el = this[name] ?: return null
+    return try {
+        el.jsonPrimitive.intOrNull
+            ?: el.jsonPrimitive.doubleOrNull?.toInt()
+            ?: el.jsonPrimitive.content.toIntOrNull()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun JsonObject.longField(name: String): Long? {
+    val el = this[name] ?: return null
+    return try {
+        el.jsonPrimitive.longOrNull
+            ?: el.jsonPrimitive.doubleOrNull?.toLong()
+            ?: el.jsonPrimitive.content.toLongOrNull()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** Mi `timezone` field: offset in units of 15 minutes (28 → UTC+7). */
+private fun JsonObject.miTimezoneOrNull(): Int? =
+    this["timezone"]?.jsonPrimitive?.intOrNull

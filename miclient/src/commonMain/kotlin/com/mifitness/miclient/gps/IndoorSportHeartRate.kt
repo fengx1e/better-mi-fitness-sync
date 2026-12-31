@@ -24,10 +24,10 @@ object IndoorSportHeartRate {
         fun u8(i: Int) = data[i].toInt() and 255
         fun u32(i: Int) = u8(i).toLong() or (u8(i + 1).toLong() shl 8) or
             (u8(i + 2).toLong() shl 16) or (u8(i + 3).toLong() shl 24)
-        if (u32(0) != reportTime || data[4].toInt() != timezone || u8(5) != 4 ||
-            u8(6) != PROTOCOL || u8(7) != 0 || u8(8) != 0xff || u8(9) != 0xbb ||
-            u32(14) != start || u8(18) != 0x7f
-        ) return emptyList()
+        // Reject a different workout before interpreting this layout's field masks.
+        if (u32(0) != reportTime || data[4].toInt() != timezone || u32(14) != start) return emptyList()
+        if (u8(5) != 4 || u8(6) != PROTOCOL || u8(7) != 0) return emptyList()
+        if (u8(8) != 0xff || u8(9) != 0xbb || u8(18) != 0x7f) return emptyList()
 
         val count = u32(10)
         if (count !in 1L..86400L || count != u32(19) || HEADER + count * STRIDE != data.size.toLong()) {

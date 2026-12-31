@@ -76,6 +76,7 @@ import com.bettermifitness.sync.ui.components.PrimaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
+import com.bettermifitness.sync.update.UpdateEntry
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
 
@@ -249,6 +250,7 @@ private fun CredentialsStep(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+            UpdateEntry(compact = true)
         }
     }
 }

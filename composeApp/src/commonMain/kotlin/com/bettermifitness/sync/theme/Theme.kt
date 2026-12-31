@@ -1,14 +1,16 @@
 package com.bettermifitness.sync.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 private val LightColorScheme = lightColorScheme(
-    primary = BrandColors.Orange,
+    primary = Color(0xFFB23A12),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFFFDBCC),
     onPrimaryContainer = BrandColors.OrangeDeep,
@@ -70,6 +72,10 @@ fun BetterMiFitnessSyncTheme(
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
         typography = brandTypography(),
-        content = content,
-    )
+    ) {
+        // Glass surfaces are Boxes, so they need the same foreground as Material surfaces.
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            content()
+        }
+    }
 }

@@ -31,6 +31,11 @@ data class SiteHubUiState(
     val lastExportPath: String? = null,
 )
 
+internal val SiteHubUiState.hasEdits: Boolean
+    get() = siteUrlInput.trim() != configStatus.siteUrl || gatewayTokenInput.isNotBlank() ||
+        uploadKeyInput.isNotBlank() || enabledInput != configStatus.enabled ||
+        autoUploadInput != configStatus.autoUploadAfterSync
+
 class SiteHubViewModel(
     private val localStore: HubLocalStore,
     private val siteSync: SiteSyncBridge,

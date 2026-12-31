@@ -170,7 +170,7 @@ data class HubGangjiMeta(
 @Serializable
 data class HubSourceInfo(
     val app: String = "better-mi-fitness-sync",
-    val appVersion: String = "2.4.2-rc4",
+    val appVersion: String = "2.5.0",
     val miRegion: String = "cn",
 )
 
@@ -207,6 +207,13 @@ data class HubSiteConfigStatus(
     val lastUploadDays: Int = 0,
     val lastError: String? = null,
 )
+
+/** Saved settings are not a live connectivity check. */
+val HubSiteConfigStatus.hasCredentials: Boolean
+    get() = siteUrl.isNotBlank() && hasGatewayToken && hasUploadKey
+
+val HubSiteConfigStatus.configured: Boolean
+    get() = enabled && hasCredentials
 
 data class SiteSyncResult(
     val success: Boolean,
